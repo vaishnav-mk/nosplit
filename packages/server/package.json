@@ -11,7 +11,8 @@
   "dependencies": {
     "@nosplit/protocol": "*",
     "durability": "5.5.1",
-    "valibot": "^1.1.0"
+    "valibot": "^1.1.0",
+    "@nosplit/hunter2": "*"
   },
   "devDependencies": {
     "wrangler": "^4.169.0"

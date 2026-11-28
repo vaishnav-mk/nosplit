@@ -1,5 +1,6 @@
 // Placeholder until the real server lands: greets, answers PING, honours QUIT.
 const SERVER = "nosplit";
+
 // RFC 1459 caps a line at 512 bytes; anything far past that without a newline is not IRC.
 const MAX_BUFFER = 8_192;
 

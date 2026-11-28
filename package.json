@@ -4,15 +4,22 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "workspaces": ["packages/*", "apps/*", "tools/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
   "scripts": {
     "check": "npm run check --workspaces --if-present",
     "test": "vitest run",
     "build:web": "npm run build -w @nosplit/web",
-    "deploy": "npm run build:web && npm run deploy -w @nosplit/server"
+    "deploy": "npm run build:web && npm run deploy -w @nosplit/server",
+    "lint": "oxlint"
   },
   "devDependencies": {
+    "@oxlint/plugins": "^1.95.0",
     "@types/node": "^24.0.0",
+    "oxlint": "^1.95.0",
     "typescript": "^7.0.2",
     "vitest": "^4.0.0"
   }

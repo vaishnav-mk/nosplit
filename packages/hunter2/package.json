@@ -1,0 +1,10 @@
+{
+  "name": "@nosplit/hunter2",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TLS termination for Workers sockets: BearSSL compiled to wasm",
+  "license": "MIT",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "check": "tsc --noEmit -p ." }
+}

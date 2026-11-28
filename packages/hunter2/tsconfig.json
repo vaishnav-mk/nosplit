@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["es2024"], "types": ["node", "./wasm.d.ts"] },
+  "include": ["src", "test", "wasm.d.ts"]
+}

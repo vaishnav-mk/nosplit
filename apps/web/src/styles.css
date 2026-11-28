@@ -1,0 +1,57 @@
+@source "../../../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles";
+@import "tailwindcss";
+
+@theme {
+  --font-term: "JetBrains Mono", "SF Mono", Menlo, "DejaVu Sans Mono", Consolas, monospace;
+  /* irssi on an xterm palette, nudged where the stock colour fails contrast on black or blue */
+  --color-term-bg: #000000;
+  --color-term-fg: #d4d4d4;
+  --color-term-white: #ffffff;
+  --color-term-grey: #8a8a8a;
+  --color-term-bar: #0000a8;
+  --color-term-bar-fg: #e5e5e5;
+  --color-term-cyan: #00cdcd;
+  --color-term-bcyan: #00ffff;
+  --color-term-blue: #7070ff;
+  --color-term-green: #00cd00;
+  --color-term-bgreen: #55ff55;
+  --color-term-yellow: #ffff55;
+  --color-term-magenta: #ff55ff;
+  --color-term-red: #ff5555;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overscroll-behavior: none;
+}
+
+/* mIRC colours that vanish on the skin's background, lifted to readable shades */
+[data-skin="classic"],
+[data-skin="kumo"][data-mode="dark"] {
+  --irc-bg: #000000;
+  --mirc-1: #8a8a8a;
+  --mirc-2: #6b6bff;
+  --mirc-5: #d05a5a;
+  --mirc-6: #d060d0;
+  --mirc-12: #7f7fff;
+}
+
+[data-skin="kumo"][data-mode="dark"] {
+  --irc-bg: var(--color-kumo-base);
+}
+
+[data-skin="kumo"][data-mode="light"] {
+  --irc-bg: var(--color-kumo-base);
+  --mirc-0: #8a8a8a;
+  --mirc-8: #a38b00;
+  --mirc-9: #008f00;
+  --mirc-11: #008f8f;
+  --mirc-15: #8a8a8a;
+}

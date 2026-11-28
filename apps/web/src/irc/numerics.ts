@@ -1,0 +1,146 @@
+import type { Message } from "@nosplit/protocol";
+import { applyIsupport, splitPrefixed } from "./isupport.ts";
+import { memberTotals, sortMembers } from "./members.ts";
+import { setChannelModes } from "./modes.ts";
+import { addActive, addLine, addTo, findWindow, idOf, updateWindow } from "./state.ts";
+import type { ClientState, IrcWindow } from "./types.ts";
+
+const WHOIS = new Map([
+  ["312", "server  "],
+  ["313", "operator"],
+  ["319", "channels"],
+  ["330", "account "],
+  ["338", "actually"],
+  ["378", "hostname"],
+  ["379", "modes   "],
+  ["671", "secure  "],
+]);
+
+const date = (seconds: string) => new Date(Number(seconds) * 1000).toLocaleString("en-GB");
+
+function duration(seconds: number): string {
+  const d = Math.floor(seconds / 86400),
+    h = Math.floor(seconds / 3600) % 24,
+    m = Math.floor(seconds / 60) % 60;
+
+  return `${d} days ${h} hours ${m} mins ${seconds % 60} secs`;
+}
+
+function joinedWindow(state: ClientState, channel: string): IrcWindow | undefined {
+  const w = findWindow(state, idOf(state, channel));
+
+  return w?.joined ? w : undefined;
+}
+
+function names(state: ClientState, channel: string, entries: readonly string[], time: number): ClientState {
+  const w = joinedWindow(state, channel);
+
+  if (!w) return addActive(state, { kind: "names", channel, names: [...entries], total: "" }, time);
+
+  return updateWindow(state, w.id, (win) => {
+    const members = win.syncing ? new Map(win.members) : new Map();
+
+    for (const entry of entries) {
+      const { prefixes, nick } = splitPrefixed(state.server, entry);
+      members.set(idOf(state, nick), { nick, prefixes, away: win.members.get(idOf(state, nick))?.away ?? false });
+    }
+
+    return { ...win, members, syncing: true };
+  });
+}
+
+function endOfNames(state: ClientState, channel: string, time: number): ClientState {
+  const w = joinedWindow(state, channel);
+
+  if (!w) return state;
+
+  const sorted = sortMembers(state.server, w.members.values());
+  const list = sorted.map((m) => `${m.prefixes.charAt(0)}${m.nick}`);
+  const total = memberTotals(state.server, sorted);
+
+  return addLine(updateWindow(state, w.id, (win) => ({ ...win, syncing: false })), w.id, { kind: "names", channel, names: list, total }, time);
+}
+
+/** Lines for a channel go to its window when we have one, else to the active window. */
+function toChannel(state: ClientState, channel: string, text: string, time: number): ClientState {
+  const w = findWindow(state, idOf(state, channel));
+
+  return w ? addLine(state, w.id, { kind: "info", text }, time) : addActive(state, { kind: "info", text }, time);
+}
+
+export function handleNumeric(state: ClientState, msg: Message, time: number): ClientState {
+  const [, a = "", b = "", c = ""] = msg.params;
+  const rest = msg.params.slice(1);
+  const last = rest.at(-1) ?? "";
+  const info = (text: string) => addTo(state, "", { kind: "info", text }, time);
+  const active = (text: string) => addActive(state, { kind: "info", text }, time);
+
+  switch (msg.command) {
+    case "001":
+      return addTo({ ...state, nick: msg.params[0] ?? state.nick, server: { ...state.server, name: msg.source ?? "" } }, "", { kind: "info", text: last }, time);
+    case "005": {
+      const tokens = rest.slice(0, -1);
+
+      return addTo({ ...state, server: applyIsupport(state.server, tokens) }, "", { kind: "info", text: `${tokens.join(" ")} are supported by this server` }, time);
+    }
+
+    case "221":
+      return { ...state, userModes: a.replace(/[+-]/g, "") };
+    case "301":
+      return active(`${a} is away: ${b}`);
+    case "305":
+    case "306":
+      return addActive({ ...state, away: msg.command === "306" }, { kind: "info", text: last }, time);
+    case "311":
+      return addActive(active(`${a} [${b}@${c}]`), { kind: "info", text: ` ircname  : ${last}` }, time);
+    case "317":
+      return active(` idle     : ${duration(Number(b))}${rest[3] ? ` [signon: ${date(c)}]` : ""}`);
+    case "318":
+      return active("End of WHOIS");
+    case "321":
+      return state;
+    case "322":
+      return info(`${a.padEnd(20)} ${b.padStart(4)} ${c}`);
+    case "324":
+      return joinedWindow(state, a) ? setChannelModes(state, a, rest.slice(1)) : active(`mode/${a} [${rest.slice(1).join(" ")}]`);
+    case "329":
+      return toChannel(state, a, `Channel ${a} created ${date(b)}`, time);
+    case "331":
+      return toChannel(state, a, `No topic set for ${a}`, time);
+    case "332": {
+      const next = updateWindow(state, idOf(state, a), (w) => ({ ...w, topic: b }));
+
+      return toChannel(next, a, `Topic for ${a}: ${b}`, time);
+    }
+
+    case "333": {
+      const [nick = b, host] = b.split("!");
+
+      return toChannel(state, a, `Topic set by ${nick}${host ? ` [${host}]` : ""} [${date(c)}]`, time);
+    }
+
+    case "353":
+      return names(state, b, c.split(" ").filter((n) => n !== ""), time);
+    case "366":
+      return endOfNames(state, a, time);
+    case "265":
+    case "266":
+      return info(last);
+    case "433":
+      return active(`Nick ${a} is already in use`);
+  }
+
+  const whois = WHOIS.get(msg.command);
+
+  if (whois) return active(` ${whois} : ${rest.slice(1).join(" ")}`);
+
+  const code = Number(msg.command);
+
+  if (code >= 400 && code < 600) {
+    const middle = rest.slice(0, -1).join(" ");
+
+    return addActive(state, { kind: "error", text: middle ? `${middle}: ${last}` : last }, time);
+  }
+
+  return info(rest.join(" "));
+}

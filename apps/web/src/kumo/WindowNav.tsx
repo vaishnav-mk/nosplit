@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { Badge, Sidebar, useSidebar } from "@cloudflare/kumo";
+import { ChatCircleIcon, HardDrivesIcon, HashIcon, PlusIcon } from "@phosphor-icons/react";
+import type { IrcClient } from "../irc/client.ts";
+import type { ClientState, IrcWindow } from "../irc/types.ts";
+import { JoinDialog } from "./JoinDialog.tsx";
+
+interface ItemProps {
+  readonly window: IrcWindow;
+  readonly active: boolean;
+  readonly onSelect: (id: string) => void;
+}
+
+function Item({ window: w, active, onSelect }: ItemProps) {
+  const icon = w.kind === "channel" ? HashIcon : w.kind === "query" ? ChatCircleIcon : HardDrivesIcon;
+  const label = w.kind === "channel" ? w.name.replace(/^#/, "") : w.kind === "status" ? "Server" : w.name;
+  const count = w.highlights || w.unread;
+
+  return (
+    <Sidebar.MenuButton icon={icon} active={active} onClick={() => onSelect(w.id)} aria-current={active ? "page" : undefined}>
+      <span className={w.unread > 0 ? "truncate font-semibold text-kumo-default" : "truncate"}>{label}</span>
+      {count > 0 && (
+        <Badge variant={w.highlights > 0 ? "red" : "neutral"} className="ml-auto" aria-label={`${count} ${w.highlights > 0 ? "mentions" : "unread"}`}>
+          {count > 99 ? "99+" : count}
+        </Badge>
+      )}
+      {!w.joined && w.kind === "channel" && <span className="ml-auto text-xs text-kumo-subtle">Left</span>}
+    </Sidebar.MenuButton>
+  );
+}
+
+interface WindowNavProps {
+  readonly client: IrcClient;
+  readonly state: ClientState;
+}
+
+export function WindowNav({ client, state }: WindowNavProps) {
+  const { setOpenMobile } = useSidebar();
+  const [joining, setJoining] = useState(false);
+
+  const select = (id: string) => {
+    client.activate(id);
+    setOpenMobile(false);
+  };
+
+  const group = (kind: IrcWindow["kind"]) =>
+    state.windows.flatMap((w) => (w.kind === kind ? [<Item key={w.id} window={w} active={w.id === state.active} onSelect={select} />] : []));
+
+  const queries = group("query");
+
+  return (
+    <Sidebar.Content>
+      <Sidebar.Group>
+        <Sidebar.Menu>{group("status")}</Sidebar.Menu>
+      </Sidebar.Group>
+      <Sidebar.Group>
+        <Sidebar.GroupLabel>Channels</Sidebar.GroupLabel>
+        <Sidebar.Menu>
+          {group("channel")}
+          <Sidebar.MenuButton icon={PlusIcon} onClick={() => setJoining(true)}>
+            Join a channel
+          </Sidebar.MenuButton>
+        </Sidebar.Menu>
+      </Sidebar.Group>
+      {queries.length > 0 && (
+        <Sidebar.Group>
+          <Sidebar.GroupLabel>Direct messages</Sidebar.GroupLabel>
+          <Sidebar.Menu>{queries}</Sidebar.Menu>
+        </Sidebar.Group>
+      )}
+      <JoinDialog client={client} open={joining} onOpenChange={setJoining} />
+    </Sidebar.Content>
+  );
+}

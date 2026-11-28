@@ -1,0 +1,26 @@
+import type { IrcClient } from "../irc/client.ts";
+import type { ClientState } from "../irc/types.ts";
+import type { Skin, Theme } from "./prefs.ts";
+
+export interface Appearance {
+  readonly skin: Skin;
+  readonly toggleSkin: () => void;
+  readonly theme: Theme;
+  readonly setTheme: (theme: Theme) => void;
+}
+
+export interface ChatProps {
+  readonly client: IrcClient;
+  readonly state: ClientState;
+  readonly appearance: Appearance;
+}
+
+export interface ConnectRequest {
+  readonly nick: string;
+  readonly url: string;
+}
+
+export interface ConnectProps {
+  readonly appearance: Appearance;
+  readonly onConnect: (request: ConnectRequest) => void;
+}

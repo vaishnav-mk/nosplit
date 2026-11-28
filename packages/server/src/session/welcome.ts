@@ -1,6 +1,7 @@
 import { isupportLines, RPL } from "@nosplit/protocol";
 
 import { isupportTokens } from "../shared/limits.ts";
+import type { Lusers } from "../wire/queries.ts";
 import type { Context } from "./context.ts";
 
 const MOTD = [
@@ -16,29 +17,40 @@ export function motd(ctx: Context): void {
   ctx.numeric(RPL.ENDOFMOTD, "End of /MOTD command.");
 }
 
-export async function lusers(ctx: Context): Promise<void> {
-  const { users, channels } = await ctx.request("counts", {}).catch(() => ({ users: 1, channels: 0 }));
+export function isupport(ctx: Context): void {
+  for (const tokens of isupportLines(isupportTokens(ctx.server.network))) {
+    ctx.numeric(RPL.ISUPPORT, ...tokens, "are supported by this server");
+  }
+}
 
-  ctx.numeric(RPL.LUSERCLIENT, `There are ${users} users and 0 invisible on 1 servers`);
-  ctx.numeric(RPL.LUSEROP, "0", "operator(s) online");
-  ctx.numeric(RPL.LUSERUNKNOWN, "0", "unknown connection(s)");
+const UNKNOWN: Lusers = { users: 1, invisible: 0, unregistered: 0, opers: 0, channels: 0, max: 1 };
+
+// Counts come from Directory's user index, so they are exact rather than aged load reports.
+// One logical server: local and global are the same numbers.
+export async function lusers(ctx: Context): Promise<void> {
+  const { users, invisible, unregistered, opers, channels, max } = await ctx.request("lusers", {}).catch(() => UNKNOWN);
+
+  ctx.numeric(RPL.LUSERCLIENT, `There are ${users - invisible} users and ${invisible} invisible on 1 servers`);
+  ctx.numeric(RPL.LUSEROP, String(opers), "operator(s) online");
+  ctx.numeric(RPL.LUSERUNKNOWN, String(unregistered), "unknown connection(s)");
   ctx.numeric(RPL.LUSERCHANNELS, String(channels), "channels formed");
   ctx.numeric(RPL.LUSERME, `I have ${users} clients and 0 servers`);
-  ctx.numeric(RPL.LOCALUSERS, String(users), String(users), `Current local users ${users}, max ${users}`);
-  ctx.numeric(RPL.GLOBALUSERS, String(users), String(users), `Current global users ${users}, max ${users}`);
+  ctx.numeric(RPL.LOCALUSERS, String(users), String(max), `Current local users ${users}, max ${max}`);
+  ctx.numeric(RPL.GLOBALUSERS, String(users), String(max), `Current global users ${users}, max ${max}`);
 }
 
 export async function welcome(ctx: Context): Promise<void> {
   const { server, state } = ctx;
+  const { user } = state;
 
   ctx.numeric(RPL.WELCOME, `Welcome to the ${server.network} IRC Network ${state.source}`);
   ctx.numeric(RPL.YOURHOST, `Your host is ${server.name}, running version ${server.version}`);
   ctx.numeric(RPL.CREATED, `This server was created ${server.created}`);
   ctx.numeric(RPL.MYINFO, server.name, server.version, "i", "biklmnostv", "bklov");
+  isupport(ctx);
 
-  for (const tokens of isupportLines(isupportTokens(server.network))) {
-    ctx.numeric(RPL.ISUPPORT, ...tokens, "are supported by this server");
-  }
+  // From here WHO masks and LUSERS count this user.
+  if (user !== null) await ctx.request("registered", { user }).catch(() => undefined);
 
   await lusers(ctx);
   motd(ctx);

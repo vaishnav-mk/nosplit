@@ -1,0 +1,64 @@
+import { message, RPL, type Message } from "@nosplit/protocol";
+
+import { prefixOf } from "../shared/limits.ts";
+import type { ChannelView, NetworkEvent } from "../wire/events.ts";
+import { RENDERERS, sourceOf, type ClientView, type Renderer } from "./renderers.ts";
+
+// The 353 trailing param budget, leaving room for ":server 353 nick = #channel :" in 512 bytes.
+const NAMES_BYTES = 400;
+
+// The only place that turns network events into lines for one client, deciding tags and caps.
+export function renderEvent(view: ClientView, event: NetworkEvent): Message | null {
+  if (event.kind === "message" && event.sid === view.sid && !view.caps.has("echo-message")) return null;
+
+  // SAFETY: RENDERERS maps every kind to the renderer for exactly that kind's event.
+  const render = RENDERERS[event.kind] as Renderer<NetworkEvent>;
+  const body = render(view, event);
+
+  if (body === null) return null;
+
+  const tags = new Map<string, string>();
+
+  if (view.caps.has("message-tags") && event.kind === "message") {
+    for (const [key, value] of event.tags) tags.set(key, value);
+
+    tags.set("msgid", event.id);
+  }
+
+  if (view.caps.has("server-time")) tags.set("time", new Date(event.at).toISOString());
+
+  return { ...body, tags };
+}
+
+// Membership prefixes as this client may see them: all with multi-prefix, else the highest.
+export function prefixes(view: ClientView, modes: string): string {
+  const shown = view.caps.has("multi-prefix") ? modes : modes.slice(0, 1);
+
+  return [...shown].map(prefixOf).join("");
+}
+
+export function namesReplies(view: ClientView, channel: ChannelView): Message[] {
+  const replies: Message[] = [];
+  let chunk: string[] = [];
+  let bytes = channel.name.length + view.nick.length;
+
+  for (const member of channel.members) {
+    const name = view.caps.has("userhost-in-names") ? sourceOf(member.user) : member.user.nick;
+    const entry = `${prefixes(view, member.modes)}${name}`;
+
+    if (chunk.length > 0 && bytes + entry.length + 1 > NAMES_BYTES) {
+      replies.push(message(RPL.NAMREPLY, [view.nick, "=", channel.name, chunk.join(" ")], view.server));
+      chunk = [];
+      bytes = channel.name.length + view.nick.length;
+    }
+
+    chunk.push(entry);
+    bytes += entry.length + 1;
+  }
+
+  if (chunk.length > 0) replies.push(message(RPL.NAMREPLY, [view.nick, "=", channel.name, chunk.join(" ")], view.server));
+
+  replies.push(message(RPL.ENDOFNAMES, [view.nick, channel.name, "End of /NAMES list"], view.server));
+
+  return replies;
+}

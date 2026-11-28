@@ -23,5 +23,6 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay", "Channel", "Nick", "Pool", "Directory"] }],
   "kv_namespaces": [{ "binding": "TOPOLOGY", "id": "154c4ddb05ea48678290a2ef4f95fd0a" }],
-  "vars": { "NETWORK": "nosplit", "SERVER_NAME": "irc.nosplit" }
+  "vars": { "NETWORK": "nosplit", "SERVER_NAME": "irc.nosplit", "KV_PREFIX": "prod" },
+  "secrets": { "required": ["DEBUG_TOKEN", "CLOAK_KEY"] }
 }

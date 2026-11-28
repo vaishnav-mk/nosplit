@@ -1,0 +1,156 @@
+import { fold } from "@nosplit/protocol";
+
+import { applyOp } from "../../src/objects/channel/ops/index.ts";
+import type { ServerInfo } from "../../src/session/context.ts";
+import type { Link, LinkEvents } from "../../src/session/link.ts";
+import { Session } from "../../src/session/session.ts";
+import { MemoryTransport } from "../../src/transport/memory.ts";
+import type { ChannelOp, OpReply } from "../../src/wire/ops.ts";
+import type { NickOwner, ReplyOf, RequestKind, RequestOf } from "../../src/wire/frames.ts";
+import { MemoryStore } from "./memory-store.ts";
+
+export const SERVER: ServerInfo = { name: "irc.test", network: "testnet", version: "test-0", created: "today" };
+
+export interface TestClient {
+  readonly sid: string;
+  readonly transport: MemoryTransport;
+  readonly session: Session;
+  readonly done: Promise<void>;
+}
+
+type Handler<K extends RequestKind> = (sid: string, body: RequestOf<K>) => ReplyOf<K>;
+
+type Handlers = { readonly [K in RequestKind]: Handler<K> };
+
+// Stands in for relays, nick objects and channel objects in one process: real channel ops, real sessions.
+export class TestNetwork {
+  readonly #links = new Map<string, LinkEvents>();
+  readonly #owners = new Map<string, NickOwner>();
+  readonly #channels = new Map<string, MemoryStore>();
+  #ids = 0;
+
+  readonly #handlers: Handlers = {
+    hello: () => ({ ok: true }),
+    nick: (sid, { id, user, old }) => {
+      const owner = this.#owners.get(fold(user.nick));
+
+      if (owner !== undefined && owner.sid !== sid) return { ok: false };
+
+      this.#owners.set(fold(user.nick), { sid, relay: "test", user, since: 0 });
+
+      for (const name of this.#channelsOf(sid)) this.#op(name, sid, { kind: "nick", id, user });
+
+      if (old !== null && fold(old) !== fold(user.nick)) this.#owners.delete(fold(old));
+
+      return { ok: true };
+    },
+    op: (sid, { channel, op }) => this.#op(channel, sid, op),
+    channel: (_sid, { name }) => {
+      const store = this.#store(name);
+      const topic = store.setting("topic");
+
+      return { name: store.setting("name") ?? name, seq: store.seq(), topic: topic === null ? null : JSON.parse(topic), members: store.members() };
+    },
+    dm: (_sid, { to, event }) => {
+      const owner = this.#owners.get(fold(to));
+
+      if (owner === undefined) return { ok: false };
+
+      this.#links.get(owner.sid)?.event({ t: "event", channel: null, seq: 0, event });
+
+      return { ok: true };
+    },
+    whois: (_sid, { name }) => this.#owners.get(fold(name)) ?? null,
+    quit: (sid, { reason }) => {
+      for (const name of this.#channelsOf(sid)) this.#op(name, sid, { kind: "quit", id: `quit:${sid}`, reason });
+
+      for (const [nick, owner] of this.#owners) if (owner.sid === sid) this.#owners.delete(nick);
+
+      return { ok: true };
+    },
+    counts: () => ({ users: this.#owners.size, channels: this.#channels.values().filter((store) => store.count() > 0).toArray().length }),
+    list: () => [],
+  };
+
+  connect(): TestClient {
+    this.#ids += 1;
+
+    const sid = `sid${this.#ids}`;
+    const transport = new MemoryTransport();
+
+    const link: Link = {
+      request: (kind, body) => {
+        // SAFETY: #handlers maps every kind to the handler for exactly that kind's body and reply.
+        const handler = this.#handlers[kind] as Handler<RequestKind>;
+
+        // SAFETY: the handler for `kind` returns that kind's reply.
+        return Promise.resolve(handler(sid, body) as ReplyOf<typeof kind>);
+      },
+      close: () => this.#links.delete(sid),
+    };
+
+    const session = new Session(transport, {
+      sid,
+      host: "cloaked.test",
+      server: SERVER,
+      connect: (events) => {
+        this.#links.set(sid, events);
+
+        return Promise.resolve(link);
+      },
+    });
+
+    return { sid, transport, session, done: session.run() };
+  }
+
+  #store(name: string): MemoryStore {
+    const existing = this.#channels.get(fold(name));
+
+    if (existing !== undefined) return existing;
+
+    const store = new MemoryStore();
+
+    this.#channels.set(fold(name), store);
+
+    return store;
+  }
+
+  #channelsOf(sid: string): readonly string[] {
+    return this.#channels
+      .entries()
+      .filter(([, store]) => store.member(sid) !== null)
+      .map(([name]) => name)
+      .toArray();
+  }
+
+  // Applies an op like a channel object, and delivers its events like relays would: to members before or after.
+  #op(channel: string, sid: string, op: ChannelOp): OpReply {
+    const store = this.#store(channel);
+    const targets = new Set(store.members().map((member) => member.sid));
+
+    this.#ids += 1;
+
+    const { items, reply } = applyOp({ store, now: Date.now(), folded: fold(channel), id: `event${this.#ids}` }, { sid, relay: "test", op });
+
+    for (const member of store.members()) targets.add(member.sid);
+
+    for (const item of items) {
+      for (const target of targets) this.#links.get(target)?.event({ t: "event", channel, seq: item.seq, event: item.event });
+    }
+
+    return reply;
+  }
+}
+
+// Lets queued lines and their async handlers run.
+export async function settle(): Promise<void> {
+  for (let round = 0; round < 10; round += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+export async function register(client: TestClient, nick: string, caps: readonly string[] = []): Promise<void> {
+  if (caps.length > 0) client.transport.input("CAP LS 302", `CAP REQ :${caps.join(" ")}`);
+
+  client.transport.input(`NICK ${nick}`, `USER ${nick} 0 * :${nick} real`, "CAP END");
+  await settle();
+  client.transport.take();
+}

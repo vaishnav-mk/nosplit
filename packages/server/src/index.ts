@@ -1,44 +1,44 @@
-// Placeholder until the real server lands: greets, answers PING, honours QUIT.
-const SERVER = "nosplit";
+import { api } from "./api.ts";
+import { serve } from "./serve.ts";
+import { isolateColo } from "./shared/regions.ts";
+import { parsePeer, TcpTransport } from "./transport/tcp.ts";
+import { pickSubprotocol, WsTransport } from "./transport/ws.ts";
 
-// RFC 1459 caps a line at 512 bytes; anything far past that without a newline is not IRC.
-const MAX_BUFFER = 8_192;
+export { Channel } from "./objects/channel/channel.ts";
 
-const encoder = new TextEncoder();
+export { Directory } from "./objects/directory/directory.ts";
+
+export { Nick } from "./objects/nick/nick.ts";
+
+export { Pool } from "./objects/pool/pool.ts";
+
+export { Relay } from "./objects/relay/relay.ts";
 
 export default {
-  async connect(socket: Socket): Promise<void> {
-    const writer = socket.writable.getWriter();
-    const send = (line: string) => writer.write(encoder.encode(`${line}\r\n`));
-    const reader = socket.readable.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
+  async connect(socket, env) {
+    const [info, colo] = await Promise.all([socket.opened, isolateColo()]);
 
-    await send(`:${SERVER} NOTICE * :*** nosplit is being built, check back soon`);
-
-    for (;;) {
-      const { value, done } = await reader.read();
-
-      if (done) return;
-
-      buffer += value;
-
-      if (buffer.length > MAX_BUFFER) return socket.close();
-
-      const lines = buffer.split(/\r?\n/);
-
-      buffer = lines.pop() ?? "";
-
-      for (const line of lines) {
-        const [command = "", ...params] = line.split(" ");
-
-        if (command.toUpperCase() === "PING") await send(`:${SERVER} PONG ${SERVER} ${params.join(" ")}`);
-
-        if (command.toUpperCase() === "QUIT") return socket.close();
-      }
-    }
+    await serve(new TcpTransport(socket, parsePeer(info.remoteAddress)), env, colo);
   },
 
-  fetch(): Response {
-    return new Response("nosplit: IRC on Durable Objects, under construction\n");
+  fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+
+    if (pathname.startsWith("/api/")) return api(request, env);
+
+    if (pathname !== "/irc") return env.ASSETS.fetch(request);
+
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("IRC over WebSocket: connect with wss", { status: 426 });
+
+    const protocol = pickSubprotocol(request.headers.get("Sec-WebSocket-Protocol"));
+    const { 0: client, 1: server } = new WebSocketPair();
+    const transport = new WsTransport(server, { ip: request.headers.get("CF-Connecting-IP") ?? "", port: 0 }, protocol);
+    const headers = new Headers();
+
+    if (protocol !== null) headers.set("Sec-WebSocket-Protocol", protocol);
+
+    ctx.waitUntil(serve(transport, env, request.cf?.colo ?? null));
+
+    return new Response(null, { status: 101, webSocket: client, headers });
   },
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;

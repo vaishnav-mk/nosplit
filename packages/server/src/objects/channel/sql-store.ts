@@ -1,0 +1,123 @@
+import { fold } from "@nosplit/protocol";
+import { migrate, type DurableMigrations } from "durability";
+
+import type { NetworkEvent, Sequenced, User } from "../../wire/events.ts";
+import type { ChannelStore, StoredMember } from "./store.ts";
+
+const HISTORY_KEEP = 1000;
+const PRUNE_EVERY = 100;
+
+const MIGRATIONS: DurableMigrations = [
+  {
+    name: "0001_channel",
+    up: `CREATE TABLE members (sid TEXT PRIMARY KEY, relay TEXT NOT NULL, nick TEXT NOT NULL, user TEXT NOT NULL,
+           modes TEXT NOT NULL, joined_at INTEGER NOT NULL, detached_at INTEGER);
+         CREATE INDEX members_nick ON members (nick);
+         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE history (seq INTEGER PRIMARY KEY, event TEXT NOT NULL);`,
+    down: "DROP TABLE members; DROP TABLE settings; DROP TABLE history;",
+  },
+];
+
+type MemberRow = {
+  sid: string;
+  relay: string;
+  user: string;
+  modes: string;
+  joined_at: number;
+  detached_at: number | null;
+};
+
+const MEMBER_COLUMNS = "sid, relay, user, modes, joined_at, detached_at";
+
+function toMember(row: MemberRow): StoredMember {
+  const user: User = JSON.parse(row.user);
+
+  return { sid: row.sid, relay: row.relay, user, modes: row.modes, joinedAt: row.joined_at, detachedAt: row.detached_at };
+}
+
+export class SqlStore implements ChannelStore {
+  readonly #sql: SqlStorage;
+  #seq: number;
+
+  constructor(storage: DurableObjectStorage) {
+    migrate(storage, MIGRATIONS);
+    this.#sql = storage.sql;
+    this.#seq = this.#sql.exec<{ seq: number | null }>("SELECT max(seq) AS seq FROM history").one().seq ?? 0;
+  }
+
+  member(sid: string): StoredMember | null {
+    const row = this.#sql.exec<MemberRow>(`SELECT ${MEMBER_COLUMNS} FROM members WHERE sid = ?`, sid).next();
+
+    return row.done === true ? null : toMember(row.value);
+  }
+
+  memberByNick(nick: string): StoredMember | null {
+    const row = this.#sql.exec<MemberRow>(`SELECT ${MEMBER_COLUMNS} FROM members WHERE nick = ?`, fold(nick)).next();
+
+    return row.done === true ? null : toMember(row.value);
+  }
+
+  members(): readonly StoredMember[] {
+    return this.#sql.exec<MemberRow>(`SELECT ${MEMBER_COLUMNS} FROM members ORDER BY joined_at`).toArray().map(toMember);
+  }
+
+  count(): number {
+    return this.#sql.exec<{ n: number }>("SELECT count(*) AS n FROM members").one().n;
+  }
+
+  put(member: StoredMember): void {
+    this.#sql.exec(
+      `INSERT OR REPLACE INTO members (sid, relay, nick, user, modes, joined_at, detached_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      member.sid,
+      member.relay,
+      fold(member.user.nick),
+      JSON.stringify(member.user),
+      member.modes,
+      member.joinedAt,
+      member.detachedAt,
+    );
+  }
+
+  remove(sid: string): void {
+    this.#sql.exec("DELETE FROM members WHERE sid = ?", sid);
+  }
+
+  setting(key: string): string | null {
+    const row = this.#sql.exec<{ value: string }>("SELECT value FROM settings WHERE key = ?", key).next();
+
+    return row.done === true ? null : row.value.value;
+  }
+
+  set(key: string, value: string | null): void {
+    if (value === null) this.#sql.exec("DELETE FROM settings WHERE key = ?", key);
+    else this.#sql.exec("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", key, value);
+  }
+
+  reset(): void {
+    this.#sql.exec("DELETE FROM settings");
+  }
+
+  append(event: NetworkEvent): number {
+    this.#seq += 1;
+    this.#sql.exec("INSERT INTO history (seq, event) VALUES (?, ?)", this.#seq, JSON.stringify(event));
+
+    if (this.#seq % PRUNE_EVERY === 0) this.#sql.exec("DELETE FROM history WHERE seq <= ?", this.#seq - HISTORY_KEEP);
+
+    return this.#seq;
+  }
+
+  since(seq: number, limit: number): readonly Sequenced[] {
+    const rows = this.#sql.exec<{ seq: number; event: string }>("SELECT seq, event FROM history WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit);
+
+    return rows.toArray().map((row) => {
+      const event: NetworkEvent = JSON.parse(row.event);
+
+      return { seq: row.seq, event };
+    });
+  }
+
+  seq(): number {
+    return this.#seq;
+  }
+}

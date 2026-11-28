@@ -1,0 +1,87 @@
+import { formatSource } from "@nosplit/protocol";
+
+import type { ChannelView, EventKind, Member, NetworkEvent, Sequenced, Topic } from "../../wire/events.ts";
+
+type Applier<E extends NetworkEvent> = (replica: Replica, event: E) => void;
+
+type Appliers = { readonly [K in EventKind]: Applier<Extract<NetworkEvent, { kind: K }>> };
+
+// How each event kind changes a relay's copy of a channel. Add an entry with every new event kind.
+const APPLIERS: Appliers = {
+  join: (replica, event) => replica.put({ sid: event.sid, relay: event.relay, user: event.from, modes: event.modes, joinedAt: event.at }),
+  part: (replica, event) => replica.remove(event.sid),
+  quit: (replica, event) => replica.remove(event.sid),
+  message: () => undefined,
+  nick: (replica, event) => replica.rename(event.sid, event.nick),
+  topic: (replica, event) => {
+    const { from } = event;
+
+    replica.topic = event.topic === "" ? null : { text: event.topic, by: formatSource(from), at: event.at };
+  },
+};
+
+// A relay's read replica of one linked channel: answers NAMES/WHO/TOPIC and knows which local sessions to deliver to.
+export class Replica {
+  readonly name: string;
+  seq: number;
+  topic: Topic | null;
+  // Sessions on this relay that are members.
+  readonly local = new Set<string>();
+  readonly #members = new Map<string, Member>();
+  readonly #relay: string;
+
+  constructor(view: ChannelView, relay: string) {
+    this.name = view.name;
+    this.seq = view.seq;
+    this.topic = view.topic;
+    this.#relay = relay;
+
+    for (const member of view.members) this.put(member);
+  }
+
+  // Applies one event and returns the local sessions that should see it: members before or after.
+  apply(item: Sequenced): ReadonlySet<string> {
+    const targets = new Set(this.local);
+    const { event } = item;
+
+    this.seq = Math.max(this.seq, item.seq);
+    // SAFETY: APPLIERS maps every kind to the applier for exactly that kind's event.
+    (APPLIERS[event.kind] as Applier<NetworkEvent>)(this, event);
+
+    for (const sid of this.local) targets.add(sid);
+
+    return targets;
+  }
+
+  put(member: Member): void {
+    this.#members.set(member.sid, member);
+
+    if (member.relay === this.#relay) this.local.add(member.sid);
+  }
+
+  remove(sid: string): void {
+    this.#members.delete(sid);
+    this.local.delete(sid);
+  }
+
+  rename(sid: string, nick: string): void {
+    const member = this.#members.get(sid);
+
+    if (member !== undefined) this.#members.set(sid, { ...member, user: { ...member.user, nick } });
+  }
+
+  // A member reattached through this relay.
+  adopt(sid: string): void {
+    const member = this.#members.get(sid);
+
+    if (member !== undefined) this.put({ ...member, relay: this.#relay });
+  }
+
+  localMembers(): readonly Member[] {
+    return [...this.local].flatMap((sid) => this.#members.get(sid) ?? []);
+  }
+
+  view(): ChannelView {
+    return { name: this.name, seq: this.seq, topic: this.topic, members: [...this.#members.values()] };
+  }
+}

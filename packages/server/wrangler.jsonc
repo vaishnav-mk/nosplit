@@ -1,0 +1,27 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "nosplit",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 300000 },
+  "assets": {
+    "directory": "../../apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/irc", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "RELAY", "class_name": "Relay" },
+      { "name": "CHANNEL", "class_name": "Channel" },
+      { "name": "NICK", "class_name": "Nick" },
+      { "name": "POOL", "class_name": "Pool" },
+      { "name": "DIRECTORY", "class_name": "Directory" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay", "Channel", "Nick", "Pool", "Directory"] }],
+  "kv_namespaces": [{ "binding": "TOPOLOGY", "id": "154c4ddb05ea48678290a2ef4f95fd0a" }],
+  "vars": { "NETWORK": "nosplit", "SERVER_NAME": "irc.nosplit" }
+}

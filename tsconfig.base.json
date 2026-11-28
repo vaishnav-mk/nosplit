@@ -3,13 +3,15 @@
     "target": "es2024",
     "module": "es2022",
     "moduleResolution": "bundler",
-    "lib": ["es2024"],
-    "types": ["./worker-configuration.d.ts"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
     "noEmit": true,
-    "skipLibCheck": true
-  },
-  "include": ["src", "worker-configuration.d.ts"]
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true
+  }
 }

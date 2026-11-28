@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "workspaces": ["packages/*", "apps/*", "tools/*"],
   "scripts": {
-    "check": "tsc --noEmit",
-    "types": "wrangler types",
-    "deploy": "wrangler deploy"
+    "check": "npm run check --workspaces --if-present",
+    "test": "vitest run",
+    "build:web": "npm run build -w @nosplit/web",
+    "deploy": "npm run build:web && npm run deploy -w @nosplit/server"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
     "typescript": "^7.0.2",
-    "wrangler": "^4.169.0"
+    "vitest": "^4.0.0"
   }
 }

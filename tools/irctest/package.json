@@ -1,0 +1,8 @@
+{
+  "name": "@nosplit/irctest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "tsc --noEmit -p ." },
+  "dependencies": { "@nosplit/protocol": "*" }
+}

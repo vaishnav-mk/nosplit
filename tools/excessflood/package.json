@@ -1,0 +1,9 @@
+{
+  "name": "@nosplit/excessflood",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "tsc --noEmit -p .", "types": "wrangler types", "deploy": "wrangler deploy" },
+  "dependencies": { "@nosplit/protocol": "*" },
+  "devDependencies": { "wrangler": "^4.169.0" }
+}

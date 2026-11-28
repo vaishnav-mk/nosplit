@@ -1,0 +1,10 @@
+{
+  "rules": [
+    {
+      "command": "NOTICE",
+      "action": "drop",
+      "match": "^\\* \\*\\*\\* ",
+      "reason": "Pre-registration server notices ('NOTICE * :*** Looking up your hostname') are informational and server-specific; modern.ircdocs.horse does not require them."
+    }
+  ]
+}

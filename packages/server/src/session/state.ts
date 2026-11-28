@@ -2,6 +2,7 @@ import { fold } from "@nosplit/protocol";
 
 import type { User } from "../wire/events.ts";
 import type { Joined } from "../wire/frames.ts";
+import { Auth } from "./sasl.ts";
 
 export type Step = "connecting" | "registered" | "closing";
 
@@ -12,6 +13,12 @@ export class SessionState {
   username: string | null = null;
   realname = "";
   account: string | null = null;
+  // queries: AWAY message, null when here; secure for WHOIS 671.
+  away: string | null = null;
+  secure = false;
+  // accounts: user modes held, sorted, e.g. "ow" (o from OPER, w for WALLOPS), and the SASL exchange.
+  modes = "";
+  readonly auth = new Auth();
   readonly caps = new Set<string>();
   // 0 until CAP LS; 302 enables values and cap-notify.
   capVersion = 0;
@@ -19,6 +26,10 @@ export class SessionState {
   negotiating = false;
   // Folded name -> display name and the last event seq seen from that channel.
   readonly channels = new Map<string, Joined>();
+  // modes: folded name -> display name of channels we were invited to and haven't joined (INVITE with no params).
+  readonly invited = new Map<string, string>();
+  // ircv3: folded nick -> nick as given, for MONITOR.
+  readonly monitor = new Map<string, string>();
   #counter = 0;
 
   constructor(
@@ -30,15 +41,15 @@ export class SessionState {
     return this.step === "registered";
   }
 
-  // The nick for numerics: "*" before one is set.
+  // The nick for numerics and CAP: "*" until registration completes, like Ergo.
   get target(): string {
-    return this.nick ?? "*";
+    return this.step === "connecting" ? "*" : (this.nick ?? "*");
   }
 
   get user(): User | null {
     if (this.nick === null) return null;
 
-    return { nick: this.nick, user: this.username ?? "*", host: this.host, realname: this.realname, account: this.account };
+    return this.withNick(this.nick);
   }
 
   get source(): string {
@@ -50,7 +61,12 @@ export class SessionState {
   }
 
   withNick(nick: string): User {
-    return { nick, user: this.username ?? "*", host: this.host, realname: this.realname, account: this.account };
+    const away = this.away ?? undefined;
+    const secure = this.secure || undefined;
+
+    const modes = this.modes || undefined;
+
+    return { nick, user: this.username ?? "*", host: this.host, realname: this.realname, account: this.account, away, secure, modes };
   }
 
   nextId(kind: string): string {

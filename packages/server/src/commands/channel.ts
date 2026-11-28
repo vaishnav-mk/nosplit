@@ -1,6 +1,6 @@
 import { ERR, isChannelName, RPL } from "@nosplit/protocol";
 
-import { namesReplies } from "../session/render.ts";
+import { implicitNames, namesReplies } from "../session/render.ts";
 import type { Context } from "../session/context.ts";
 import { CHANNELLEN, CHANTYPES, TOPICLEN } from "../shared/limits.ts";
 import type { ChannelView } from "../wire/events.ts";
@@ -70,7 +70,7 @@ export const commands: readonly Command[] = [
 
         state.join(name, 0);
 
-        const view = await ctx.request("channel", { name });
+        const view = reply.view ?? (await ctx.request("channel", { name }));
 
         if (view === null) continue;
 
@@ -78,7 +78,7 @@ export const commands: readonly Command[] = [
 
         if (view.topic !== null) showTopic(ctx, view);
 
-        for (const line of namesReplies(ctx.view, view)) ctx.send(line);
+        for (const line of implicitNames(ctx.view, view)) ctx.send(line);
       }
     },
   },
@@ -122,7 +122,9 @@ export const commands: readonly Command[] = [
 
       const view = await existing(ctx, name);
 
+      // Viewing a topic needs membership: modern.ircdocs.horse allows 442 here, and Ergo sends it.
       if (view === null) ctx.numeric(ERR.NOSUCHCHANNEL, name, "No such channel");
+      else if (ctx.state.joined(name) === undefined) ctx.numeric(ERR.NOTONCHANNEL, view.name, "You're not on that channel");
       else showTopic(ctx, view);
     },
   },
@@ -133,14 +135,21 @@ export const commands: readonly Command[] = [
     async handle(ctx, msg) {
       const names = (msg.params[0] ?? "").split(",").filter((name) => name !== "");
 
-      if (names.length === 0) ctx.numeric(RPL.ENDOFNAMES, "*", "End of /NAMES list");
+      // Listing every channel on the network is unbounded; Ergo also answers a bare NAMES with only 366.
+      if (names.length === 0) {
+        ctx.numeric(RPL.ENDOFNAMES, "*", "End of /NAMES list");
 
+        return;
+      }
+
+      // 353s for each channel that exists, then one 366 naming the whole list (RFC 2812 3.2.5).
       for (const name of names) {
         const view = await existing(ctx, name);
 
-        if (view === null) ctx.numeric(RPL.ENDOFNAMES, name, "End of /NAMES list");
-        else for (const line of namesReplies(ctx.view, view)) ctx.send(line);
+        for (const line of view === null ? [] : namesReplies(ctx.view, view).slice(0, -1)) ctx.send(line);
       }
+
+      ctx.numeric(RPL.ENDOFNAMES, names.join(","), "End of /NAMES list");
     },
   },
 ];

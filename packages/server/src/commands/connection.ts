@@ -5,6 +5,7 @@ import type { Command } from "./command.ts";
 
 // Idents go into every source mask, so keep them to characters no client parses specially.
 const IDENT_UNSAFE = /[^A-Za-z0-9._-]/g;
+const GHOST_WAIT_MS = 500;
 
 export const commands: readonly Command[] = [
   {
@@ -31,7 +32,15 @@ export const commands: readonly Command[] = [
 
       const id = state.nextId("nick");
       const before = state.user;
-      const claimed = await ctx.request("nick", { id, user: state.withNick(nick), old: state.nick });
+      const claim = { id, user: state.withNick(nick), old: state.nick };
+      let claimed = await ctx.request("nick", claim);
+
+      // A client that just dropped holds its nick until its quit lands (~150 ms measured); a reconnecting client
+      // racing its own ghost gets one more try before 433.
+      if (!claimed.ok && !state.registered) {
+        await new Promise((resolve) => setTimeout(resolve, GHOST_WAIT_MS));
+        claimed = await ctx.request("nick", claim);
+      }
 
       if (!claimed.ok) {
         ctx.numeric(ERR.NICKNAMEINUSE, nick, "Nickname is already in use");
@@ -63,10 +72,19 @@ export const commands: readonly Command[] = [
         return;
       }
 
-      const ident = (msg.params[0] ?? "").replace(IDENT_UNSAFE, "").slice(0, USERLEN - 1);
+      const [username = "", , , realname = ""] = msg.params;
+
+      // https://modern.ircdocs.horse/#user-message: an empty username or realname is a missing one.
+      if (username === "" || realname === "") {
+        ctx.numeric(ERR.NEEDMOREPARAMS, "USER", "Not enough parameters");
+
+        return;
+      }
+
+      const ident = username.replace(IDENT_UNSAFE, "").slice(0, USERLEN - 1);
 
       state.username = `~${ident === "" ? "user" : ident}`;
-      state.realname = (msg.params[3] ?? "").slice(0, REALNAMELEN);
+      state.realname = realname.slice(0, REALNAMELEN);
       await ctx.register();
     },
   },

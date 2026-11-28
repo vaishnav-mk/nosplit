@@ -1,17 +1,25 @@
 import { fold } from "@nosplit/protocol";
 
-import type { ChatEvent } from "../../wire/events.ts";
+import type { NetworkEvent } from "../../wire/events.ts";
 import type { Counts, RelayFrame, ReplyOf, RequestKind, RequestOf } from "../../wire/frames.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
 import type { Relay } from "./relay.ts";
+import { ACCOUNT_HANDLERS } from "./accounts.ts";
 import type { ChannelLinks } from "./links.ts";
 import type { Routes } from "./routes.ts";
+import * as ircv3 from "./ircv3.ts";
+import * as queries from "./queries.ts";
 
 export interface Attachment {
   readonly sid: string;
   readonly nick: string | null;
+  // queries: away message (RPL_AWAY on DMs), registration, signon and last message (WHOIS 317).
+  readonly away?: string | undefined;
+  readonly registered?: boolean | undefined;
+  readonly signon?: number | undefined;
+  readonly active?: number | undefined;
 }
 
 // What request handlers need from the Relay object. The object implements it over env and ctx.
@@ -22,13 +30,16 @@ export interface RelayCore {
   attachment(sid: string): Attachment | null;
   save(attachment: Attachment): void;
   deliver(sids: Iterable<string>, frame: RelayFrame): void;
-  deliverTo(sid: string, event: ChatEvent): boolean;
+  deliverTo(sid: string, event: NetworkEvent): boolean;
   nick(name: string): DurableObjectStub<Nick>;
   readonly relays: DurableObjectNamespace<Relay>;
   channel(name: string): DurableObjectStub<Channel>;
   readonly directory: DurableObjectStub<Directory>;
   counts(): Promise<Counts>;
   report(): void;
+  // accounts: ACCOUNT, POOL and NOSPLIT_OPERS, and WALLOPS to every local session.
+  readonly bindings: Env;
+  broadcast(event: NetworkEvent): void;
 }
 
 export type Handler<K extends RequestKind> = (core: RelayCore, sid: string, body: RequestOf<K>) => Promise<ReplyOf<K>>;
@@ -50,8 +61,10 @@ export async function quitSession(core: RelayCore, attachment: Attachment, reaso
 
 // One handler per request kind in wire/frames.ts RelayRequests.
 export const HANDLERS: Handlers = {
+  ...ACCOUNT_HANDLERS,
   async hello(core, sid, { user, channels }) {
-    core.save({ sid, nick: user?.nick ?? null });
+    // A session that already holds a nick says hello again only after a relay restart, so it registered before.
+    core.save({ sid, nick: user?.nick ?? null, away: user?.away, registered: user !== null });
     core.report();
 
     if (user === null) return { ok: true };
@@ -67,7 +80,9 @@ export const HANDLERS: Handlers = {
     return { ok: true };
   },
   async nick(core, sid, { id, user, old }) {
-    if (!(await core.nick(user.nick).claim({ sid, relay: core.name, user, since: Date.now() }))) return { ok: false };
+    const registered = core.attachment(sid)?.registered;
+
+    if (!(await core.nick(user.nick).claim({ sid, relay: core.name, user, since: Date.now(), registered }))) return { ok: false };
 
     await Promise.allSettled(core.links.channelsOf(sid).map((channel) => core.links.op(channel, sid, { kind: "nick", id, user })));
 
@@ -76,12 +91,18 @@ export const HANDLERS: Handlers = {
       await core.nick(old).release(sid);
     }
 
-    core.save({ sid, nick: user.nick });
+    core.save({ ...core.attachment(sid), sid, nick: user.nick });
 
     return { ok: true };
   },
-  op: (core, sid, { channel, op }) => core.links.op(channel, sid, op),
-  async dm(core, _sid, { to, event }) {
+  op: (core, sid, { channel, op }) => {
+    if (op.kind === "message") queries.touch(core, sid);
+
+    return core.links.op(channel, sid, op);
+  },
+  async dm(core, sid, { to, event }) {
+    queries.touch(core, sid);
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const route = core.routes.get(to, Date.now()) ?? (await core.nick(to).owner());
 
@@ -89,14 +110,20 @@ export const HANDLERS: Handlers = {
 
       core.routes.set(to, route, Date.now());
 
-      const delivered = route.relay === core.name ? core.deliverTo(route.sid, event) : await core.relays.getByName(route.relay).deliverTo(route.sid, event);
+      const [delivered, away] = await Promise.all([
+        route.relay === core.name ? core.deliverTo(route.sid, event) : core.relays.getByName(route.relay).deliverTo(route.sid, event),
+        event.command === "PRIVMSG" ? queries.awayOf(core, route) : undefined,
+      ]);
 
-      if (delivered) return { ok: true };
+      if (delivered) return { ok: true, away };
 
       core.routes.forget(to);
     }
 
     return { ok: false };
+  },
+  async invite(core, _sid, { relay, event }) {
+    return { ok: relay === core.name ? core.deliverTo(event.target, event) : await core.relays.getByName(relay).deliverTo(event.target, event) };
   },
   async channel(core, _sid, { name }) {
     return core.links.replica(name)?.view() ?? (await core.channel(name).view());
@@ -111,4 +138,12 @@ export const HANDLERS: Handlers = {
   },
   counts: (core) => core.counts(),
   list: (core) => core.directory.list(),
+  away: queries.away,
+  registered: queries.registered,
+  who: queries.who,
+  profile: queries.profile,
+  whowas: queries.whowas,
+  lusers: queries.lusers,
+  setname: ircv3.setname,
+  monitor: ircv3.monitor,
 };

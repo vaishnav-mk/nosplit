@@ -1,6 +1,6 @@
 import { formatSource } from "@nosplit/protocol";
 
-import type { ChannelView, EventKind, Member, NetworkEvent, Sequenced, Topic } from "../../wire/events.ts";
+import type { ChannelView, EventKind, Member, NetworkEvent, Sequenced, Topic, User } from "../../wire/events.ts";
 
 type Applier<E extends NetworkEvent> = (replica: Replica, event: E) => void;
 
@@ -13,6 +13,17 @@ const APPLIERS: Appliers = {
   quit: (replica, event) => replica.remove(event.sid),
   message: () => undefined,
   nick: (replica, event) => replica.rename(event.sid, event.nick),
+  away: (replica, event) => replica.updateUser(event.sid, event.from),
+  account: (replica, event) => replica.updateUser(event.sid, event.from),
+  kill: () => undefined,
+  setname: (replica, event) => replica.updateUser(event.sid, event.from),
+  monitor: () => undefined,
+  wallops: () => undefined,
+  mode: (replica, event) => {
+    for (const member of event.members) replica.put(member);
+  },
+  kick: (replica, event) => replica.remove(event.target),
+  invite: () => undefined,
   topic: (replica, event) => {
     const { from } = event;
 
@@ -59,9 +70,18 @@ export class Replica {
     if (member.relay === this.#relay) this.local.add(member.sid);
   }
 
+  updateUser(sid: string, user: User): void {
+    const member = this.#members.get(sid);
+
+    if (member !== undefined) this.#members.set(sid, { ...member, user });
+  }
+
   remove(sid: string): void {
     this.#members.delete(sid);
     this.local.delete(sid);
+
+    // The channel resets when it empties; a relay that stays linked must not serve the old topic.
+    if (this.#members.size === 0) this.topic = null;
   }
 
   rename(sid: string, nick: string): void {

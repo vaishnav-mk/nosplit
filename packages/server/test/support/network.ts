@@ -6,8 +6,11 @@ import type { Link, LinkEvents } from "../../src/session/link.ts";
 import { Session } from "../../src/session/session.ts";
 import { MemoryTransport } from "../../src/transport/memory.ts";
 import type { ChannelOp, OpReply } from "../../src/wire/ops.ts";
-import type { NickOwner, ReplyOf, RequestKind, RequestOf } from "../../src/wire/frames.ts";
+import type { ReplyOf, RequestKind, RequestOf } from "../../src/wire/frames.ts";
 import { MemoryStore } from "./memory-store.ts";
+import { accountHandlers } from "./accounts.ts";
+import { ircv3Handlers, Owners } from "./ircv3.ts";
+import { queryHandlers, released } from "./queries.ts";
 
 export const SERVER: ServerInfo = { name: "irc.test", network: "testnet", version: "test-0", created: "today" };
 
@@ -18,16 +21,24 @@ export interface TestClient {
   readonly done: Promise<void>;
 }
 
-type Handler<K extends RequestKind> = (sid: string, body: RequestOf<K>) => ReplyOf<K>;
+type Handler<K extends RequestKind> = (sid: string, body: RequestOf<K>) => ReplyOf<K> | Promise<ReplyOf<K>>;
 
 type Handlers = { readonly [K in RequestKind]: Handler<K> };
 
 // Stands in for relays, nick objects and channel objects in one process: real channel ops, real sessions.
 export class TestNetwork {
   readonly #links = new Map<string, LinkEvents>();
-  readonly #owners = new Map<string, NickOwner>();
+  readonly #owners = new Owners((sid, event) => this.#links.get(sid)?.event({ t: "event", channel: null, seq: 0, event }));
   readonly #channels = new Map<string, MemoryStore>();
   #ids = 0;
+
+  readonly #queries = {
+    owners: this.#owners,
+    whowas: new Map(),
+    channelsOf: (sid: string) => this.#channelsOf(sid),
+    store: (name: string) => this.#store(name),
+    op: (channel: string, sid: string, op: ChannelOp) => this.#op(channel, sid, op),
+  };
 
   readonly #handlers: Handlers = {
     hello: () => ({ ok: true }),
@@ -36,9 +47,16 @@ export class TestNetwork {
 
       if (owner !== undefined && owner.sid !== sid) return { ok: false };
 
-      this.#owners.set(fold(user.nick), { sid, relay: "test", user, since: 0 });
+      // Like the relay, carry the session's registration over to its new nick.
+      const registered = [...this.#owners.values()].some((existing) => existing.sid === sid && existing.registered === true) || undefined;
+
+      this.#owners.set(fold(user.nick), { sid, relay: "test", user, since: 0, registered });
 
       for (const name of this.#channelsOf(sid)) this.#op(name, sid, { kind: "nick", id, user });
+
+      const previous = old === null || fold(old) === fold(user.nick) ? undefined : this.#owners.get(fold(old));
+
+      if (previous !== undefined) released(this.#queries, previous);
 
       if (old !== null && fold(old) !== fold(user.nick)) this.#owners.delete(fold(old));
 
@@ -58,18 +76,31 @@ export class TestNetwork {
 
       this.#links.get(owner.sid)?.event({ t: "event", channel: null, seq: 0, event });
 
+      return { ok: true, away: owner.user.away };
+    },
+    invite: (_sid, { event }) => {
+      this.#links.get(event.target)?.event({ t: "event", channel: null, seq: 0, event });
+
       return { ok: true };
     },
     whois: (_sid, { name }) => this.#owners.get(fold(name)) ?? null,
     quit: (sid, { reason }) => {
       for (const name of this.#channelsOf(sid)) this.#op(name, sid, { kind: "quit", id: `quit:${sid}`, reason });
 
-      for (const [nick, owner] of this.#owners) if (owner.sid === sid) this.#owners.delete(nick);
+      for (const [nick, owner] of this.#owners) {
+        if (owner.sid !== sid) continue;
+
+        released(this.#queries, owner);
+        this.#owners.delete(nick);
+      }
 
       return { ok: true };
     },
     counts: () => ({ users: this.#owners.size, channels: this.#channels.values().filter((store) => store.count() > 0).toArray().length }),
     list: () => [],
+    ...queryHandlers(this.#queries),
+    ...ircv3Handlers({ owners: this.#owners, channelsOf: (sid) => this.#channelsOf(sid), op: (channel, sid, op) => this.#op(channel, sid, op) }),
+    ...accountHandlers({ owners: this.#owners, links: this.#links, channelsOf: (sid) => this.#channelsOf(sid), op: (channel, sid, op) => this.#op(channel, sid, op) }),
   };
 
   connect(): TestClient {
@@ -83,8 +114,8 @@ export class TestNetwork {
         // SAFETY: #handlers maps every kind to the handler for exactly that kind's body and reply.
         const handler = this.#handlers[kind] as Handler<RequestKind>;
 
-        // SAFETY: the handler for `kind` returns that kind's reply.
-        return Promise.resolve(handler(sid, body) as ReplyOf<typeof kind>);
+        // SAFETY: the handler for `kind` returns (or resolves to) that kind's reply.
+        return Promise.resolve(handler(sid, body)) as Promise<ReplyOf<typeof kind>>;
       },
       close: () => this.#links.delete(sid),
     };

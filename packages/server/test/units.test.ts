@@ -22,7 +22,7 @@ describe("session helpers", () => {
 
   it("applies CAP REQ atomically", () => {
     expect(requestCaps(new Set(["server-time"]), "-server-time echo-message")).toEqual(new Set(["echo-message"]));
-    expect(requestCaps(new Set(), "echo-message sasl")).toBeNull();
+    expect(requestCaps(new Set(), "echo-message bogus")).toBeNull();
   });
 });
 

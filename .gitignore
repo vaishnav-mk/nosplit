@@ -7,3 +7,6 @@ dist/
 tools/irctest/vendor/
 tools/*/results/
 .dev.vars
+.secrets/
+*.md
+!README.md

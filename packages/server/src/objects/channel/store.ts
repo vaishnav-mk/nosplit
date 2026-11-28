@@ -1,5 +1,13 @@
 import type { Member, NetworkEvent, Sequenced } from "../../wire/events.ts";
 
+// Exclusive seq bounds for a chathistory read; newest picks the last `limit` matches instead of the first.
+export interface HistoryRange {
+  readonly after: number;
+  readonly before: number;
+  readonly limit: number;
+  readonly newest: boolean;
+}
+
 export interface StoredMember extends Member {
   // Set while the member's relay has no link here; the sweep quits it after the grace period.
   readonly detachedAt: number | null;
@@ -20,4 +28,10 @@ export interface ChannelStore {
   append(event: NetworkEvent): number;
   since(seq: number, limit: number): readonly Sequenced[];
   seq(): number;
+  // Chathistory: messages everyone in the channel saw (no STATUSMSG), oldest first.
+  messages(range: HistoryRange): readonly Sequenced[];
+  // The seq of the message with this msgid, or null when it has expired or never was.
+  seqOf(msgid: string): number | null;
+  // The last seq at or before a time in ms, 0 if none.
+  seqAt(at: number): number;
 }

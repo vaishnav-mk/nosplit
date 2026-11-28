@@ -2,7 +2,7 @@ import { fold } from "@nosplit/protocol";
 import { migrate, type DurableMigrations } from "durability";
 
 import type { NetworkEvent, Sequenced, User } from "../../wire/events.ts";
-import type { ChannelStore, StoredMember } from "./store.ts";
+import type { ChannelStore, HistoryRange, StoredMember } from "./store.ts";
 
 const HISTORY_KEEP = 1000;
 const PRUNE_EVERY = 100;
@@ -16,6 +16,12 @@ const MIGRATIONS: DurableMigrations = [
          CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
          CREATE TABLE history (seq INTEGER PRIMARY KEY, event TEXT NOT NULL);`,
     down: "DROP TABLE members; DROP TABLE settings; DROP TABLE history;",
+  },
+  {
+    name: "0002_history_lookup",
+    up: `CREATE INDEX history_msgid ON history (json_extract(event, '$.id'));
+         CREATE INDEX history_at ON history (json_extract(event, '$.at'));`,
+    down: "DROP INDEX history_msgid; DROP INDEX history_at;",
   },
 ];
 
@@ -119,5 +125,37 @@ export class SqlStore implements ChannelStore {
 
   seq(): number {
     return this.#seq;
+  }
+
+  messages({ after, before, limit, newest }: HistoryRange): readonly Sequenced[] {
+    const rows = this.#sql
+      .exec<{ seq: number; event: string }>(
+        `SELECT seq, event FROM history WHERE seq > ? AND seq < ? AND json_extract(event, '$.kind') = 'message'
+           AND json_extract(event, '$.to') IS NULL ORDER BY seq ${newest ? "DESC" : "ASC"} LIMIT ?`,
+        after,
+        before,
+        limit,
+      )
+      .toArray();
+
+    const items = rows.map((row): Sequenced => ({ seq: row.seq, event: JSON.parse(row.event) }));
+
+    return newest ? items.reverse() : items;
+  }
+
+  seqOf(msgid: string): number | null {
+    const row = this.#sql
+      .exec<{ seq: number }>("SELECT seq FROM history WHERE json_extract(event, '$.id') = ? AND json_extract(event, '$.kind') = 'message'", msgid)
+      .next();
+
+    return row.done === true ? null : row.value.seq;
+  }
+
+  seqAt(at: number): number {
+    const row = this.#sql
+      .exec<{ seq: number }>("SELECT seq FROM history WHERE json_extract(event, '$.at') <= ? ORDER BY json_extract(event, '$.at') DESC, seq DESC LIMIT 1", at)
+      .next();
+
+    return row.done === true ? 0 : row.value.seq;
   }
 }

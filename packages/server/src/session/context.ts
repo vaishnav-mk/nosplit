@@ -12,6 +12,8 @@ export interface ServerInfo {
   readonly created: string;
 }
 
+export type StandardReply = "FAIL" | "WARN" | "NOTE";
+
 // What a command handler can do. Handlers never format lines by hand.
 export interface Context {
   readonly state: SessionState;
@@ -20,6 +22,8 @@ export interface Context {
   // A numeric to this client: the nick (or "*") goes first, the server is the source.
   numeric(code: string, ...params: readonly string[]): void;
   send(message: Message): void;
+  // IRCv3 standard replies (https://ircv3.net/specs/extensions/standard-replies): FAIL/WARN/NOTE <command> <code> [context...] <description>.
+  standard(type: StandardReply, command: string, code: string, ...params: readonly string[]): void;
   // Renders an event for this client once, the same way relayed events are.
   deliver(event: NetworkEvent): void;
   request<K extends RequestKind>(kind: K, body: RequestOf<K>): Promise<ReplyOf<K>>;

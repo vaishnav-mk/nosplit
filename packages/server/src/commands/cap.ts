@@ -1,6 +1,6 @@
 import { ERR, message } from "@nosplit/protocol";
 
-import { CAPS, IMPLICIT_302, requestCaps } from "../session/caps.ts";
+import { capList, IMPLICIT_302, requestCaps } from "../session/caps.ts";
 import type { Command } from "./command.ts";
 
 // https://ircv3.net/specs/extensions/capability-negotiation
@@ -24,7 +24,7 @@ export const commands: readonly Command[] = [
           for (const cap of IMPLICIT_302) state.caps.add(cap);
         }
 
-        reply("LS", CAPS.join(" "));
+        reply("LS", capList(state.capVersion));
 
         return;
       }

@@ -8,26 +8,38 @@ import { RENDERERS, sourceOf, type ClientView, type Renderer } from "./renderers
 const NAMES_BYTES = 400;
 
 // The only place that turns network events into lines for one client, deciding tags and caps.
-export function renderEvent(view: ClientView, event: NetworkEvent): Message | null {
-  if (event.kind === "message" && event.sid === view.sid && !view.caps.has("echo-message")) return null;
+// received: a DM as its recipient gets it, which a self-DM shows even without echo-message.
+export function renderEvent(view: ClientView, event: NetworkEvent, received = false): Message | null {
+  if (event.kind === "message") {
+    if (!received && event.sid === view.sid && !view.caps.has("echo-message")) return null;
+
+    if (event.command === "TAGMSG" && !view.caps.has("message-tags")) return null;
+  }
 
   // SAFETY: RENDERERS maps every kind to the renderer for exactly that kind's event.
   const render = RENDERERS[event.kind] as Renderer<NetworkEvent>;
   const body = render(view, event);
 
-  if (body === null) return null;
+  if (body === null || event.kind === "monitor") return body;
 
-  const tags = new Map<string, string>();
+  const tags = new Map(body.tags);
 
-  if (view.caps.has("message-tags") && event.kind === "message") {
-    for (const [key, value] of event.tags) tags.set(key, value);
+  if (view.caps.has("message-tags")) {
+    if (event.kind === "message") for (const [key, value] of event.tags) tags.set(key, value);
 
     tags.set("msgid", event.id);
   }
 
   if (view.caps.has("server-time")) tags.set("time", new Date(event.at).toISOString());
 
+  if (view.caps.has("account-tag") && event.from.account !== null) tags.set("account", event.from.account);
+
   return { ...body, tags };
+}
+
+// NAMES after a JOIN, which draft/no-implicit-names clients skip (https://ircv3.net/specs/extensions/no-implicit-names).
+export function implicitNames(view: ClientView, channel: ChannelView): Message[] {
+  return view.caps.has("draft/no-implicit-names") ? [] : namesReplies(view, channel);
 }
 
 // Membership prefixes as this client may see them: all with multi-prefix, else the highest.

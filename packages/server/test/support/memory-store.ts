@@ -1,6 +1,6 @@
 import { fold } from "@nosplit/protocol";
 
-import type { ChannelStore, StoredMember } from "../../src/objects/channel/store.ts";
+import type { ChannelStore, HistoryRange, StoredMember } from "../../src/objects/channel/store.ts";
 import type { NetworkEvent, Sequenced } from "../../src/wire/events.ts";
 
 // ChannelStore for unit tests: same contract as SqlStore, in memory.
@@ -62,5 +62,19 @@ export class MemoryStore implements ChannelStore {
 
   seq(): number {
     return this.#history.at(-1)?.seq ?? 0;
+  }
+
+  messages({ after, before, limit, newest }: HistoryRange): readonly Sequenced[] {
+    const found = this.#history.filter(({ seq, event }) => seq > after && seq < before && event.kind === "message" && event.to === undefined);
+
+    return newest ? found.slice(-limit) : found.slice(0, limit);
+  }
+
+  seqOf(msgid: string): number | null {
+    return this.#history.find(({ event }) => event.kind === "message" && event.id === msgid)?.seq ?? null;
+  }
+
+  seqAt(at: number): number {
+    return this.#history.findLast(({ event }) => event.at <= at)?.seq ?? 0;
   }
 }

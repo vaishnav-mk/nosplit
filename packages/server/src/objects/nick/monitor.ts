@@ -1,0 +1,59 @@
+import { log } from "../../shared/log.ts";
+import type { User } from "../../wire/events.ts";
+import type { MonitorEvent } from "../../wire/ircv3.ts";
+import type { Relay } from "../relay/relay.ts";
+
+const PREFIX = "watch:";
+
+export interface WatchHost {
+  readonly storage: DurableObjectStorage;
+  readonly relays: DurableObjectNamespace<Relay>;
+  readonly nick: string;
+}
+
+// MONITOR watchers of one nick, kept in its Nick object as watch:<sid> -> relay. A change costs one RPC per
+// watching relay, however many sessions watch.
+export class Watchers {
+  readonly #host: WatchHost;
+
+  constructor(host: WatchHost) {
+    this.#host = host;
+  }
+
+  add(sid: string, relay: string): void {
+    this.#host.storage.kv.put(`${PREFIX}${sid}`, relay);
+  }
+
+  remove(sid: string): void {
+    this.#host.storage.kv.delete(`${PREFIX}${sid}`);
+  }
+
+  // Tells each watcher that `user` (session `sid`) came online or went offline. Watchers whose relay no
+  // longer has their session are dropped.
+  // shortcut: a session caught between relays (restart, reattach) loses its watch; re-watching on hello would fix it.
+  async notify(user: User, sid: string, online: boolean): Promise<void> {
+    const { storage, relays, nick } = this.#host;
+    const byRelay = new Map<string, string[]>();
+
+    for (const [key, relay] of storage.kv.list<string>({ prefix: PREFIX })) {
+      byRelay.set(relay, [...(byRelay.get(relay) ?? []), key.slice(PREFIX.length)]);
+    }
+
+    const event: MonitorEvent = { kind: "monitor", id: crypto.randomUUID(), at: Date.now(), sid, from: user, online };
+
+    await Promise.all(
+      byRelay.entries().map(async ([relay, sids]) => {
+        const gone = await relays
+          .getByName(relay)
+          .notify(sids, event)
+          .catch((error: Error) => {
+            log("monitor_notify_failed", { nick, relay, error: error.message });
+
+            return [];
+          });
+
+        for (const watcher of gone) this.remove(watcher);
+      }),
+    );
+  }
+}

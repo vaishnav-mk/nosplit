@@ -1,0 +1,3 @@
+{ "label": "mock-smoke", "target": "wss://excessflood-mock.wishee.workers.dev/irc", "via": "fetch",
+  "bots": 20, "botsPerSwarm": 10, "regions": ["weur", "apac"],
+  "channels": { "smallSize": 5 }, "rate": { "small": 1 }, "warmupS": 5, "durationS": 10 }

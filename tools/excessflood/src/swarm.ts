@@ -1,0 +1,127 @@
+import { DurableObject } from "cloudflare:workers";
+import { Bot } from "./bot.ts";
+import { botSpec, schedule, type RunWindow, type SwarmOrder } from "./plan.ts";
+import { Recorder, type Phase, type SwarmStats } from "./stats.ts";
+
+const TICK_MS = 100;
+const DIAL_TIMEOUT_MS = 15_000;
+const decoder = new TextDecoder();
+
+export class Swarm extends DurableObject<Env> {
+  private order: SwarmOrder | null = null;
+  private when: RunWindow = { sendFrom: 0, sendUntil: 0, doneAt: 0 };
+  private bots: Bot[] = [];
+  private recorder = new Recorder();
+  private phase: Phase = "stopped";
+  private colo = "?";
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  async start(order: SwarmOrder): Promise<void> {
+    this.halt("stopped");
+    this.order = order;
+    this.when = schedule(order);
+    this.recorder = new Recorder();
+    this.phase = "connecting";
+    const rates = order.plan.rate;
+    this.bots = Array.from({ length: order.botCount }, (_, i) => new Bot(botSpec(order.plan, order.tag, order.firstBot + i), order.region, { small: rates.small, big: rates.big ?? 0 }, this.recorder));
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    await this.ctx.storage.setAlarm(Date.now() + 10_000);
+    void this.launch(order);
+  }
+
+  stats(): SwarmStats {
+    const order = this.order;
+    const head = { swarm: order?.swarm ?? -1, region: order?.region ?? "?", colo: this.colo, phase: this.phase, bots: this.bots.length };
+
+    return this.recorder.snapshot(head);
+  }
+
+  stop(): SwarmStats {
+    if (this.phase !== "done") this.halt("stopped");
+
+    return this.stats();
+  }
+
+  override async alarm(): Promise<void> {
+    if (this.phase === "connecting" || this.phase === "sending" || this.phase === "draining") await this.ctx.storage.setAlarm(Date.now() + 10_000);
+  }
+
+  private async launch(order: SwarmOrder): Promise<void> {
+    const trace = await fetch("https://cloudflare.com/cdn-cgi/trace").then((r) => r.text(), () => "");
+    this.colo = /colo=(\w+)/.exec(trace)?.[1] ?? "?";
+    await scheduler.wait(Math.max(0, order.startAt - Date.now()));
+    const self = this.env.SWARM.get(this.ctx.id);
+    const batch = order.plan.connectConcurrency;
+
+    // Outbound connections are capped per invocation, so each batch dials from its own incoming RPC.
+    for (let from = 0; from < this.bots.length && this.order === order && (this.phase === "connecting" || this.phase === "sending"); from += batch) {
+      try {
+        await self.dialBatch(order.runId, from, from + batch);
+      } catch (error) {
+        this.recorder.error(`batch:${String(error)}`);
+      }
+    }
+  }
+
+  async dialBatch(runId: string, from: number, to: number): Promise<void> {
+    const order = this.order;
+
+    if (order === null || order.runId !== runId) return;
+    await Promise.all(this.bots.slice(from, to).map((bot) => this.dial(order, bot)));
+  }
+
+  private async dial(order: SwarmOrder, bot: Bot): Promise<void> {
+    const url = order.plan.target.replace(/^ws/, "http");
+    const init = { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "text.ircv3.net" } };
+    // An abort signal would also kill the open socket later, so time out with a race instead.
+    const timeout = scheduler.wait(DIAL_TIMEOUT_MS).then(() => null);
+    bot.dialing(Date.now());
+
+    try {
+      const res = await Promise.race([order.plan.via === "binding" ? this.env.TARGET.fetch(url, init) : fetch(url, init), timeout]);
+
+      if (res === null) return this.recorder.error("connect:timeout");
+      const ws = res.webSocket;
+
+      if (ws === null) return this.recorder.error(`connect:http ${res.status}`);
+      ws.accept();
+      ws.addEventListener("message", (e) => bot.line(e.data instanceof ArrayBuffer ? decoder.decode(e.data) : e.data, Date.now()));
+      ws.addEventListener("close", (e) => bot.closed(`close:${e.code} ${e.reason}`));
+      ws.addEventListener("error", (e) => bot.quitting || this.recorder.error(`ws:${e.message}`));
+
+      const send = (line: string) => {
+        try {
+          ws.send(line);
+        } catch (error) {
+          this.recorder.error(`send:${String(error)}`);
+        }
+      };
+
+      bot.opened({ send, close: () => ws.close(1000, "excessflood done") }, Date.now());
+    } catch (error) {
+      this.recorder.error(`connect:${String(error)}`);
+    }
+  }
+
+  private tick(): void {
+    const now = Date.now();
+    const { sendFrom, sendUntil, doneAt } = this.when;
+
+    for (const bot of this.bots) bot.tick(now, sendFrom, sendUntil);
+
+    if (now >= doneAt) return this.halt("done");
+    this.phase = now < sendFrom ? "connecting" : now < sendUntil ? "sending" : "draining";
+  }
+
+  private halt(phase: Phase): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.phase = phase;
+
+    for (const bot of this.bots) {
+      bot.quitting = true;
+      bot.link?.send("QUIT :excessflood");
+      bot.link?.close();
+      bot.closed("halt");
+    }
+  }
+}

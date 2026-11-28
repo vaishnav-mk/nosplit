@@ -3,7 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "check": "tsc --noEmit -p .", "types": "wrangler types", "deploy": "wrangler deploy" },
-  "dependencies": { "@nosplit/protocol": "*" },
+  "scripts": {
+    "check": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.node.json",
+    "types": "wrangler types",
+    "deploy": "wrangler deploy",
+    "flood": "node src/driver.ts"
+  },
+  "dependencies": { "@nosplit/protocol": "*", "valibot": "^1.1.0" },
   "devDependencies": { "wrangler": "^4.169.0" }
 }

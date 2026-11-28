@@ -1,0 +1,4 @@
+{ "label": "mock-swarm-size", "target": "wss://excessflood-mock.wishee.workers.dev/irc", "via": "binding",
+  "bots": 250, "botsPerSwarm": 5000, "regions": ["weur"], "connectConcurrency": 20,
+  "channels": { "smallSize": 10 }, "rate": { "small": 1 }, "warmupS": 20, "durationS": 20,
+  "ramp": { "start": 500, "step": 500, "max": 3000, "maxErrorRate": 0.01, "maxP99Ms": 1000 } }

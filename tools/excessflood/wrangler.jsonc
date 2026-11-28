@@ -1,0 +1,19 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "excessflood",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 300000 },
+  "secrets": { "required": ["FLOOD_TOKEN"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SWARM", "class_name": "Swarm" },
+      { "name": "CONDUCTOR", "class_name": "Conductor" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Swarm", "Conductor"] }],
+  // Service-binding mode (plan "via": "binding"). Point at the target Worker's script name.
+  "services": [{ "binding": "TARGET", "service": "nosplit-dev-core" }]
+}

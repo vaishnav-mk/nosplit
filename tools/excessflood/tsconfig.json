@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["es2024"], "types": ["./worker-configuration.d.ts"] },
+  "include": ["src", "mock", "worker-configuration.d.ts"],
+  "exclude": ["src/driver.ts", "src/table.ts"]
+}

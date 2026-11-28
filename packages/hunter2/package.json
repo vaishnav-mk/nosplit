@@ -5,6 +5,9 @@
   "type": "module",
   "description": "TLS termination for Workers sockets: BearSSL compiled to wasm",
   "license": "MIT",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "check": "tsc --noEmit -p ." }
+  "exports": {
+    ".": "./src/index.ts",
+    "./wasm/hunter2.wasm": "./wasm/hunter2.wasm"
+  },
+  "scripts": { "check": "tsc --noEmit -p .", "build": "./build.sh" }
 }

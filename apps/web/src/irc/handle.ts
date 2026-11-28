@@ -40,6 +40,8 @@ export function handle(state: ClientState, msg: Message, now: number): ClientSta
     case "ERROR":
       return addTo(state, "", { kind: "error", text: msg.params[0] ?? "Closing link" }, time);
     case "CAP":
+    case "ACK":
+    case "AUTHENTICATE":
     case "PING":
     case "PONG":
     case "BATCH":

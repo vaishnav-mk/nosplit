@@ -39,7 +39,7 @@ function words(args: string, count: number): string[] {
 export function runInput(input: string, ctx: CommandContext): readonly Effect[] {
   const { window: w, chantypes } = ctx;
   const here = w.kind === "status" ? null : w.name;
-  const isChan = (name: string) => chantypes.includes(name.charAt(0));
+  const isChan = (name: string) => name !== "" && chantypes.includes(name.charAt(0));
   const channelHere = w.kind === "channel" ? w.name : null;
 
   if (!input.startsWith("/") || input.startsWith("//")) {

@@ -1,6 +1,6 @@
 import { fold } from "@nosplit/protocol";
 import { defaultServer } from "./isupport.ts";
-import type { Activity, ClientState, IrcWindow, LineData, SpokenData, WindowKind } from "./types.ts";
+import type { Activity, ClientState, IrcWindow, LineData, SpokenData, Status, WindowKind } from "./types.ts";
 
 export const STATUS_ID = "*";
 const MAX_LINES = 1000;
@@ -19,6 +19,7 @@ function emptyWindow(id: string, name: string, kind: WindowKind): IrcWindow {
     unread: 0,
     highlights: 0,
     activity: 0,
+    history: "idle",
   };
 }
 
@@ -123,6 +124,23 @@ export function closeWindow(state: ClientState, id: string): ClientState {
   const fallback = windows[Math.max(0, index - 1)]?.id ?? STATUS_ID;
 
   return state.active === id ? setActive({ ...state, windows }, fallback) : { ...state, windows };
+}
+
+/** After a drop: say so in status and every joined channel, which are now left and empty. In-flight history requests are forgotten. */
+export function disconnected(state: ClientState, status: Status, text: string, time: number): ClientState {
+  const joined = state.windows.filter((w) => w.joined).map((w) => w.id);
+
+  const windows = state.windows.map((w) => {
+    const history = w.history === "loading" ? "idle" : w.history;
+
+    return w.kind === "channel" ? { ...w, history, joined: false, members: new Map() } : { ...w, history };
+  });
+
+  let next: ClientState = { ...state, windows, status };
+
+  for (const id of [STATUS_ID, ...joined]) next = addLine(next, id, { kind: "error", text }, time);
+
+  return next;
 }
 
 export function isHighlight(nick: string, text: string): boolean {

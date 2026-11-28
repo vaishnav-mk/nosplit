@@ -44,6 +44,10 @@ export const decodeText = (stored: string | null): string => stored ?? "";
 
 export const decodeFlag = (stored: string | null): "on" | "off" => (stored === "off" ? "off" : "on");
 
+/** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
+export const TCP_HOST = "irc.vaishnav.one";
+export const TCP_PORT = 6667;
+
 /** Same-origin /irc over ws or wss, matching the page. */
 export function defaultServerUrl(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/irc`;

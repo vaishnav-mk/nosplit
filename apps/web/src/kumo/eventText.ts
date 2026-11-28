@@ -1,6 +1,4 @@
-import type { Block } from "./blocks.ts";
-
-type EventLine = Extract<Block, { kind: "event" }>["line"];
+import type { EventLine, Presence } from "./blocks.ts";
 
 const why = (reason: string) => (reason === "" ? "" : ` (${reason})`);
 
@@ -27,4 +25,29 @@ export function eventText(line: EventLine): string {
     case "error":
       return line.text;
   }
+}
+
+function nickList(nicks: readonly string[]): string {
+  if (nicks.length > 3) return `${nicks.slice(0, 2).join(", ")} and ${nicks.length - 2} others`;
+
+  return nicks.length < 2 ? nicks.join("") : `${nicks.slice(0, -1).join(", ")} and ${nicks.at(-1) ?? ""}`;
+}
+
+/** "alice and bob joined, carol left and rejoined": each nick's first and last move in a run. */
+export function presenceText(lines: readonly Presence[]): string {
+  const moves = new Map<string, { first: boolean; last: boolean }>();
+
+  for (const line of lines) {
+    const joined = line.kind === "join";
+    moves.set(line.nick, { first: moves.get(line.nick)?.first ?? joined, last: joined });
+  }
+
+  const phrases = new Map<string, string[]>();
+
+  for (const [nick, { first, last }] of moves) {
+    const phrase = first === last ? (first ? "joined" : "left") : first ? "joined and left" : "left and rejoined";
+    phrases.set(phrase, [...(phrases.get(phrase) ?? []), nick]);
+  }
+
+  return [...phrases].map(([phrase, nicks]) => `${nickList(nicks)} ${phrase}`).join(", ");
 }

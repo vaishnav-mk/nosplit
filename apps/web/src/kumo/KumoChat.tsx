@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Sidebar } from "@cloudflare/kumo";
+import { Sidebar, TooltipProvider } from "@cloudflare/kumo";
+import "./kumo.css";
 import { SignOutIcon } from "@phosphor-icons/react";
 import { activeWindow } from "../irc/state.ts";
 import { useMedia, useWindowKeys } from "../ui/hooks.ts";
@@ -31,38 +32,40 @@ export function KumoChat({ client, state, appearance }: ChatProps) {
   });
 
   return (
-    <Sidebar.Provider defaultOpen collapsible="offcanvas" className="h-dvh bg-kumo-canvas text-kumo-default">
-      <Sidebar>
-        <Sidebar.Header>
-          <Logo size="sm" />
-          <span className="ml-1 truncate font-semibold">nosplit</span>
-          {state.server.network && <span className="truncate text-sm text-kumo-subtle">{state.server.network}</span>}
-        </Sidebar.Header>
-        <WindowNav client={client} state={state} />
-        <Sidebar.Footer>
-          <Avatar nick={state.nick} size="sm" />
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate text-sm font-medium">{state.nick}</div>
-            <div className="truncate text-xs text-kumo-subtle">{state.away ? "Away" : state.status === "connected" ? "Online" : "Offline"}</div>
+    <TooltipProvider>
+      <Sidebar.Provider defaultOpen collapsible="offcanvas" className="h-dvh bg-kumo-canvas text-kumo-default">
+        <Sidebar>
+          <Sidebar.Header>
+            <Logo size="sm" />
+            <span className="ml-1 truncate font-semibold">nosplit</span>
+            {state.server.network.toLowerCase() !== "nosplit" && <span className="truncate text-sm text-kumo-subtle">{state.server.network}</span>}
+          </Sidebar.Header>
+          <WindowNav client={client} state={state} />
+          <Sidebar.Footer>
+            <Avatar nick={state.nick} size="sm" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-sm font-medium">{state.nick}</div>
+              <div className="truncate text-xs text-kumo-subtle">{state.away ? "Away" : state.status === "connected" ? "Online" : "Offline"}</div>
+            </div>
+            <IconButton variant="ghost" size="base" icon={SignOutIcon} label="Disconnect" onClick={() => client.stop()} />
+          </Sidebar.Footer>
+        </Sidebar>
+        <main className="flex h-dvh min-w-0 flex-1 flex-col bg-kumo-base">
+          <ChatHeader state={state} window={w} appearance={appearance} membersOpen={membersOpen} onToggleMembers={() => setMembersOpen(!membersOpen)} />
+          <div className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <MessageList window={w} onTop={() => client.loadOlder(w.id)} />
+              <Composer window={w} composer={composer} />
+            </div>
+            {membersOpen && w.kind === "channel" && (
+              <>
+                <div aria-hidden="true" className="fixed inset-0 z-20 bg-kumo-recessed opacity-70 lg:hidden" onClick={() => setMembersOpen(false)} />
+                <MemberList client={client} window={w} server={state.server} onClose={() => setMembersOpen(false)} />
+              </>
+            )}
           </div>
-          <IconButton variant="ghost" size="base" icon={SignOutIcon} label="Disconnect" onClick={() => client.stop()} />
-        </Sidebar.Footer>
-      </Sidebar>
-      <main className="flex h-dvh min-w-0 flex-1 flex-col bg-kumo-base">
-        <ChatHeader state={state} window={w} appearance={appearance} membersOpen={membersOpen} onToggleMembers={() => setMembersOpen(!membersOpen)} />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
-            <MessageList window={w} />
-            <Composer window={w} composer={composer} />
-          </div>
-          {membersOpen && w.kind === "channel" && (
-            <>
-              <div aria-hidden="true" className="fixed inset-0 z-20 bg-kumo-recessed opacity-70 lg:hidden" onClick={() => setMembersOpen(false)} />
-              <MemberList client={client} window={w} server={state.server} onClose={() => setMembersOpen(false)} />
-            </>
-          )}
-        </div>
-      </main>
-    </Sidebar.Provider>
+        </main>
+      </Sidebar.Provider>
+    </TooltipProvider>
   );
 }

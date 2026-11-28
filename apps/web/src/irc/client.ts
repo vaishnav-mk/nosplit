@@ -1,9 +1,14 @@
-import { format, formatCtcp, message, parse, parseCtcp, parseSource, splitText, type Message } from "@nosplit/protocol";
-import { capStep, initialCaps } from "./caps.ts";
+import { format, formatCtcp, message, parse, parseSource, splitText, type Message } from "@nosplit/protocol";
+import { capStep, endNegotiation, initialCaps } from "./caps.ts";
 import { runInput, type Effect } from "./commands.ts";
 import { Connection, type SocketFactory } from "./connection.ts";
 import { handle } from "./handle.ts";
-import { activeWindow, addActive, addTo, closeWindow, ensureWindow, findWindow, idOf, initialState, isChannel, sameNick, setActive, STATUS_ID, updateWindow } from "./state.ts";
+import { applyHistory, beforeRequest, latestRequest, setHistory } from "./history.ts";
+import { prefixOf } from "./messages.ts";
+import { Requests } from "./requests.ts";
+import { autoReplies } from "./replies.ts";
+import type { SaslCredentials } from "./sasl.ts";
+import { activeWindow, addActive, addTo, closeWindow, disconnected, ensureWindow, findWindow, idOf, initialState, sameNick, setActive, updateWindow } from "./state.ts";
 import { Store } from "./store.ts";
 import type { ClientState, LineData } from "./types.ts";
 
@@ -11,10 +16,11 @@ export interface ClientOptions {
   readonly url: string;
   readonly nick: string;
   readonly realname: string;
+  readonly sasl: SaslCredentials | null;
 }
 
 const line = (command: string, ...params: string[]) => format(message(command, params));
-
+const SASL_DONE = new Set(["902", "903", "904", "905", "906", "907"]);
 
 /** The IRC client: one connection, its CAP negotiation, and the window store. */
 export class IrcClient {
@@ -22,17 +28,12 @@ export class IrcClient {
   #caps = initialCaps;
   #rejoin: string[] = [];
   readonly #conn: Connection;
+  readonly #requests: Requests;
 
-  constructor(
-    private readonly options: ClientOptions,
-    open: SocketFactory = (url) => new WebSocket(url, ["text.ircv3.net"]),
-  ) {
+  constructor(private readonly options: ClientOptions, open: SocketFactory = (url) => new WebSocket(url, ["text.ircv3.net"])) {
     this.store = new Store(initialState(options.nick));
-    this.#conn = new Connection(
-      options.url,
-      { onOpen: this.#onOpen, onLine: this.#onLine, onClose: this.#onClose },
-      open,
-    );
+    this.#conn = new Connection(options.url, { onOpen: this.#onOpen, onLine: this.#onLine, onClose: this.#onClose }, open);
+    this.#requests = new Requests(this.#conn, () => this.#caps.enabled.has("labeled-response"));
   }
 
   start(): void {
@@ -57,21 +58,34 @@ export class IrcClient {
     }
   }
 
+  /** Asks for the page of history before the oldest line in a window, once at a time. */
+  loadOlder(id: string): void {
+    if (findWindow(this.store.get(), id)?.history === "idle") this.#fetch(beforeRequest(this.store.get(), id), id);
+  }
+
+  /** Sends a chathistory request, quietly, unless one is already in flight for the window. */
+  #fetch(request: string | null, id: string): void {
+    if (!request || !this.#caps.enabled.has("draft/chathistory") || findWindow(this.store.get(), id)?.history === "loading") return;
+
+    if (this.#requests.send(request, { window: id, quiet: true })) this.store.set(setHistory(this.store.get(), id, "loading"));
+  }
+
   #apply(effect: Effect): void {
     const state = this.store.get();
     const now = Date.now();
 
     switch (effect.kind) {
       case "send":
-        if (!this.#conn.send(effect.line)) this.store.set(addActive(state, { kind: "error", text: "Not connected" }, now));
+        if (!this.#requests.send(effect.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: "error", text: "Not connected" }, now));
 
         return;
       case "say":
         return this.#say(effect.target, effect.text, effect.action);
       case "open": {
         const [next, id] = ensureWindow(state, effect.name);
+        this.store.set(setActive(next, id));
 
-        return this.store.set(setActive(next, id));
+        return next === state ? undefined : this.#fetch(latestRequest(effect.name), id);
       }
 
       case "close":
@@ -79,8 +93,7 @@ export class IrcClient {
       case "clear":
         return this.store.set(updateWindow(state, state.active, (w) => ({ ...w, lines: [] })));
       case "window": {
-        const byNumber = state.windows[Number(effect.target) - 1];
-        const target = byNumber ?? findWindow(state, idOf(state, effect.target));
+        const target = state.windows[Number(effect.target) - 1] ?? findWindow(state, idOf(state, effect.target));
 
         return this.store.set(target ? setActive(state, target.id) : addActive(state, { kind: "error", text: `No window ${effect.target}` }, now));
       }
@@ -94,28 +107,24 @@ export class IrcClient {
   }
 
   #say(target: string, text: string, action: boolean): void {
-    const echoed = this.#caps.enabled.has("echo-message");
-
     for (const chunk of splitText(text, 400)) {
-      const body = action ? formatCtcp({ command: "ACTION", text: chunk }) : chunk;
-
-      if (!this.#conn.send(line("PRIVMSG", target, body))) {
+      if (!this.#conn.send(line("PRIVMSG", target, action ? formatCtcp({ command: "ACTION", text: chunk }) : chunk))) {
         this.store.set(addActive(this.store.get(), { kind: "error", text: "Not connected" }, Date.now()));
 
         return;
       }
 
-      if (echoed) continue;
+      if (this.#caps.enabled.has("echo-message")) continue;
       const state = this.store.get();
-      const prefix = isChannel(state, target) ? (findWindow(state, idOf(state, target))?.members.get(idOf(state, state.nick))?.prefixes.charAt(0) ?? "") : "";
-      const data: LineData = { kind: action ? "action" : "message", nick: state.nick, prefix, text: chunk, self: true, highlight: false };
+      const data: LineData = { kind: action ? "action" : "message", nick: state.nick, prefix: prefixOf(state, target, state.nick), text: chunk, self: true, highlight: false, msgid: "" };
       this.store.set(addTo(state, target, data, Date.now()));
     }
   }
 
   readonly #onOpen = (): void => {
-    const { nick, realname } = this.options;
-    this.#caps = initialCaps;
+    const { nick, realname, sasl } = this.options;
+    this.#caps = { ...initialCaps, sasl: sasl !== null };
+    this.#requests.reset();
     this.store.set({ ...this.store.get(), status: "registering", nick, caps: new Set() });
 
     for (const out of ["CAP LS 302", line("NICK", nick), line("USER", "web", "0", "*", realname)]) this.#conn.send(out);
@@ -126,64 +135,65 @@ export class IrcClient {
     const text = retryIn === null ? `Disconnected: ${reason}` : `Disconnected: ${reason}. Reconnecting in ${Math.ceil(retryIn / 1000)} s`;
 
     if (state.status === "connected") this.#rejoin = state.windows.filter((w) => w.joined).map((w) => w.name);
-
-    const windows = state.windows.map((w) => (w.kind === "channel" ? { ...w, joined: false, members: new Map() } : w));
-    this.store.set(addTo({ ...state, windows, status: retryIn === null ? "closed" : "reconnecting" }, "", { kind: "error", text }, Date.now()));
+    this.store.set(disconnected(state, retryIn === null ? "closed" : "reconnecting", text, Date.now()));
   };
 
   readonly #onLine = (raw: string): void => {
     const msg = parse(raw);
 
     if (!msg) return;
-    const state = this.store.get();
+    const route = this.#requests.route(msg);
 
-    if (msg.command === "PING") this.#conn.send(line("PONG", ...msg.params));
-    else if (msg.command === "CAP") this.#cap(msg);
-    else if (msg.command === "433" && state.status !== "connected") this.#conn.send(line("NICK", `${(msg.params[1] ?? state.nick).slice(0, 28)}_`));
-    else if (msg.command === "PRIVMSG") this.#ctcp(msg);
-    else if (msg.command === "JOIN" && sameNick(state, parseSource(msg.source ?? "")?.nick ?? "", state.nick)) this.#conn.send(line("MODE", msg.params[0] ?? ""));
+    if (route.kind === "drop") return;
 
-    this.store.set(handle(this.store.get(), msg, Date.now()));
+    if (route.kind === "history") return this.store.set(applyHistory(this.store.get(), route.target, route.msgs, Date.now()));
 
-    if (msg.command === "001") this.#registered();
+    if (route.kind === "failed") return this.store.set(setHistory(this.store.get(), route.window, "done"));
+    this.#react(msg);
+    this.#fold(msg, route.window);
+    this.#after(msg);
   };
 
-  #cap(msg: Message): void {
-    const step = capStep(this.#caps, msg);
-    this.#caps = step.state;
+  /** CAP and SASL steps, then the automatic replies. */
+  #react(msg: Message): void {
+    const state = this.store.get();
 
-    for (const out of step.send) this.#conn.send(out);
-    this.store.set({ ...this.store.get(), caps: step.state.enabled });
-  }
+    if (msg.command === "CAP" || SASL_DONE.has(msg.command)) {
+      const step = msg.command === "CAP" ? capStep(this.#caps, msg) : endNegotiation(this.#caps);
+      this.#caps = step.state;
+      this.store.set({ ...state, caps: step.state.enabled });
 
-  #registered(): void {
-    this.#conn.resetBackoff();
-    const channels = this.#rejoin;
-    this.#rejoin = [];
+      for (const out of step.send) this.#conn.send(out);
 
-    if (channels.length > 0) this.#conn.send(line("JOIN", channels.join(",")));
-    this.store.set({ ...this.store.get(), status: "connected" });
-
-    if (channels.length === 0 && this.store.get().active === STATUS_ID) {
-      this.store.set(addTo(this.store.get(), "", { kind: "info", text: "Connected. Type /join #channel to join a channel, or /help." }, Date.now()));
+      return;
     }
+
+    for (const out of autoReplies(state, msg, this.options.sasl)) this.#conn.send(out);
   }
 
-  #ctcp(msg: Message): void {
-    const ctcp = parseCtcp(msg.params[1] ?? "");
-    const from = parseSource(msg.source ?? "")?.nick;
+  /** Folds a server line into state; a labeled reply's "active window" output goes to the window that asked. */
+  #fold(msg: Message, window: string | undefined): void {
+    const state = this.store.get();
+    const routed = window !== undefined && window !== state.active && findWindow(state, window) !== undefined;
+    const next = handle(routed ? { ...state, active: window } : state, msg, Date.now());
 
-    if (!ctcp || !from || isChannel(this.store.get(), msg.params[0] ?? "")) return;
+    this.store.set(routed && next.active === window ? { ...next, active: state.active } : next);
+  }
 
-    const replies = new Map([
-      ["VERSION", "nosplit web"],
-      ["PING", ctcp.text],
-      ["TIME", new Date().toUTCString()],
-      ["CLIENTINFO", "ACTION CLIENTINFO PING TIME VERSION"],
-    ]);
+  /** Follow-ups: rejoin after 001; after our JOIN, irssi's MODE query and the channel's recent history. */
+  #after(msg: Message): void {
+    const state = this.store.get();
+    const channel = msg.params[0] ?? "";
 
-    const reply = replies.get(ctcp.command);
+    if (msg.command === "001") {
+      this.#conn.resetBackoff();
 
-    if (reply !== undefined) this.#conn.send(line("NOTICE", from, formatCtcp({ command: ctcp.command, text: reply })));
+      if (this.#rejoin.length > 0) this.#conn.send(line("JOIN", this.#rejoin.join(",")));
+      this.#rejoin = [];
+      this.store.set({ ...state, status: "connected" });
+    } else if (msg.command === "JOIN" && sameNick(state, parseSource(msg.source ?? "")?.nick ?? "", state.nick)) {
+      this.#requests.queryModes(line("MODE", channel), idOf(state, channel));
+      this.#fetch(latestRequest(channel), idOf(state, channel));
+    }
   }
 }

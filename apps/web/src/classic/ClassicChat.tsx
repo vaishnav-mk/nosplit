@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { activeWindow } from "../irc/state.ts";
 import { Formatted } from "../ui/Formatted.tsx";
-import { useStickToBottom, useWindowKeys } from "../ui/hooks.ts";
+import { useLogScroll, useWindowKeys } from "../ui/hooks.ts";
 import { decodeFlag, usePref } from "../ui/prefs.ts";
 import type { ChatProps } from "../ui/types.ts";
 import { useComposer } from "../ui/useComposer.ts";
@@ -16,7 +16,7 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
   const [nicklist, setNicklist] = usePref("nicklist", decodeFlag);
   const input = useRef<HTMLInputElement>(null);
   const w = activeWindow(state);
-  const log = useStickToBottom(w.id, w.lines.length);
+  const log = useLogScroll({ key: w.id, count: w.lines.length, first: w.lines[0]?.id ?? 0, onTop: () => client.loadOlder(w.id) });
 
   useWindowKeys(client);
 
@@ -54,7 +54,7 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
         </button>
       </header>
       <div className="flex min-h-0 flex-1">
-        <div ref={log} role="log" aria-label={`Messages in ${name}`} className="min-w-0 flex-1 overflow-y-auto">
+        <div ref={log} role="log" aria-label={`Messages in ${name}`} className="min-w-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           {w.lines.map((line) => (
             <ClassicLine key={line.id} line={line} query={w.kind === "query"} />
           ))}

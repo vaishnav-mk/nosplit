@@ -5,6 +5,9 @@ export type WindowKind = "status" | "channel" | "query";
 /** irssi's data levels: 0 nothing new, 1 events, 2 messages, 3 highlights. */
 export type Activity = 0 | 1 | 2 | 3;
 
+/** Chathistory paging for a window: idle, a request in flight, or nothing older left. */
+export type HistoryStatus = "idle" | "loading" | "done";
+
 export type Status = "connecting" | "registering" | "connected" | "reconnecting" | "closed";
 
 export interface SpokenData {
@@ -14,6 +17,8 @@ export interface SpokenData {
   readonly text: string;
   readonly self: boolean;
   readonly highlight: boolean;
+  /** The server's msgid tag, "" without one; chathistory dedupes and pages by it. */
+  readonly msgid: string;
 }
 
 export type LineData =
@@ -71,6 +76,7 @@ export interface IrcWindow {
   readonly unread: number;
   readonly highlights: number;
   readonly activity: Activity;
+  readonly history: HistoryStatus;
 }
 
 export interface ServerInfo {

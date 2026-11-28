@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { hhmm } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
+import { TCP_HOST, TCP_PORT } from "../ui/prefs.ts";
 import type { ConnectProps } from "../ui/types.ts";
 import { useConnectForm } from "../ui/useConnectForm.ts";
 import { BANNER } from "./ClassicChat.tsx";
@@ -21,7 +22,39 @@ function Info({ children, time }: InfoProps) {
   );
 }
 
-const FIELD = "min-w-0 flex-1 bg-transparent text-base text-term-white caret-term-fg outline-none placeholder:text-term-grey md:text-sm";
+interface FieldProps {
+  readonly id: string;
+  /** The bracketed label, padded so the inputs line up. */
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly autoComplete: string;
+  readonly type?: "password";
+  readonly placeholder?: string;
+  readonly autoFocus?: boolean;
+}
+
+function Field({ id, label, value, onChange, autoComplete, type, placeholder, autoFocus }: FieldProps) {
+  return (
+    <div className="flex items-baseline">
+      <label htmlFor={id}>{`[${label}]`.padEnd(11)}</label>
+      <input
+        id={id}
+        type={type ?? "text"}
+        className="min-w-0 flex-1 bg-transparent text-base text-term-white caret-term-fg outline-none placeholder:text-term-grey md:text-sm"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        autoFocus={autoFocus}
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+    </div>
+  );
+}
+
+const Hi = ({ children }: Pick<InfoProps, "children">) => <span className="text-term-bcyan">{children}</span>;
 
 export function ClassicConnect({ appearance, onConnect }: ConnectProps) {
   const form = useConnectForm(onConnect);
@@ -40,17 +73,23 @@ export function ClassicConnect({ appearance, onConnect }: ConnectProps) {
           Welcome to <span className="font-bold">nosplit</span>. Pick a nick and press Enter.
         </Info>
         <Info time={now}>
-          The server is optional. Empty means <span className="text-term-cyan">{form.placeholder}</span>
+          The server is optional. Empty means <Hi>{form.placeholder}</Hi>
         </Info>
-        <form onSubmit={form.submit} className="mt-[1.3em] flex max-w-[60ch] flex-col whitespace-pre" noValidate>
-          <div className="flex items-baseline">
-            <label htmlFor="classic-nick">[nick]   </label>
-            <input id="classic-nick" className={FIELD} value={form.nick} onChange={(e) => form.setNick(e.target.value)} autoComplete="nickname" autoCapitalize="off" spellCheck={false} autoFocus required />
-          </div>
-          <div className="flex items-baseline">
-            <label htmlFor="classic-server">[server] </label>
-            <input id="classic-server" className={FIELD} value={form.server} placeholder={form.placeholder} onChange={(e) => form.setServer(e.target.value)} autoComplete="url" autoCapitalize="off" spellCheck={false} inputMode="url" />
-          </div>
+        <Info time={now}>
+          Desktop clients: <Hi>/connect {TCP_HOST} {TCP_PORT}</Hi> (plain text for now, TLS on the same port is coming)
+        </Info>
+        <Info time={now}>
+          HTTPS only? The WebSocket is <Hi>{form.placeholder}</Hi>
+        </Info>
+        <form onSubmit={form.submit} className="mt-[1.3em] flex max-w-[72ch] flex-col whitespace-pre" noValidate>
+          <Field id="classic-nick" label="nick" value={form.nick} onChange={form.setNick} autoComplete="nickname" autoFocus />
+          <Field id="classic-server" label="server" value={form.server} onChange={form.setServer} autoComplete="url" placeholder={form.placeholder} />
+          {form.sasl && (
+            <>
+              <Field id="classic-account" label="account" value={form.account} onChange={form.setAccount} autoComplete="username" placeholder="optional, SASL PLAIN" />
+              <Field id="classic-password" label="password" type="password" value={form.password} onChange={form.setPassword} autoComplete="current-password" />
+            </>
+          )}
           <div className="mt-[1.3em]">
             <button type="submit" className="cursor-pointer text-term-bcyan hover:text-term-white focus-visible:outline focus-visible:outline-term-bcyan">
               [ connect ]

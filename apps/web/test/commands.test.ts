@@ -29,6 +29,8 @@ describe("runInput", () => {
     expect(lines("/away")).toEqual(["AWAY"]);
     expect(lines("/raw PRIVMSG x :y")).toEqual(["PRIVMSG x :y"]);
     expect(lines("/close")).toEqual(["PART #nosplit", "close"]);
+    expect(lines("/topic")).toEqual(["TOPIC #nosplit"]);
+    expect(lines("/part")).toEqual(["PART #nosplit"]);
   });
 
   it("opens queries and sends actions", () => {

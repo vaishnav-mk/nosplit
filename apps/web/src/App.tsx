@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
-import { TooltipProvider } from "@cloudflare/kumo";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ClassicChat } from "./classic/ClassicChat.tsx";
 import { ClassicConnect } from "./classic/ClassicConnect.tsx";
 import { IrcClient } from "./irc/client.ts";
-import { KumoChat } from "./kumo/KumoChat.tsx";
-import { KumoConnect } from "./kumo/KumoConnect.tsx";
 import { useClientState } from "./ui/hooks.ts";
 import { decodeSkin, decodeTheme, usePref } from "./ui/prefs.ts";
 import type { Appearance, ConnectRequest } from "./ui/types.ts";
+
+// Kumo and its icons are most of the bundle; Classic users never download them.
+const KumoChat = lazy(() => import("./kumo/KumoChat.tsx").then((m) => ({ default: m.KumoChat })));
+const KumoConnect = lazy(() => import("./kumo/KumoConnect.tsx").then((m) => ({ default: m.KumoConnect })));
 
 interface SessionProps {
   readonly client: IrcClient;
@@ -46,25 +47,17 @@ export function App() {
 
   const appearance: Appearance = { skin, toggleSkin: () => setSkin(skin === "classic" ? "kumo" : "classic"), theme, setTheme };
 
-  const connect = ({ nick, url }: ConnectRequest) => {
-    const next = new IrcClient({ url, nick, realname: "nosplit web" });
+  const connect = ({ nick, url, sasl }: ConnectRequest) => {
+    const next = new IrcClient({ url, nick, realname: "nosplit web", sasl });
     next.start();
     setClient(next);
   };
 
-  if (client) {
-    return (
-      <TooltipProvider>
-        <Session client={client} appearance={appearance} onClosed={() => setClient(null)} />
-      </TooltipProvider>
-    );
-  }
-
   const Connect = skin === "classic" ? ClassicConnect : KumoConnect;
 
   return (
-    <TooltipProvider>
-      <Connect appearance={appearance} onConnect={connect} />
-    </TooltipProvider>
+    <Suspense fallback={<div className="h-dvh" />}>
+      {client ? <Session client={client} appearance={appearance} onClosed={() => setClient(null)} /> : <Connect appearance={appearance} onConnect={connect} />}
+    </Suspense>
   );
 }

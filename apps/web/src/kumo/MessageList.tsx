@@ -4,12 +4,11 @@ import { ArrowsLeftRightIcon, ChatTextIcon, InfoIcon, ProhibitIcon, ShieldIcon, 
 import type { IrcWindow } from "../irc/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
 import { hhmm } from "../ui/format.ts";
-import { useStickToBottom } from "../ui/hooks.ts";
-import { toBlocks, type Block } from "./blocks.ts";
+import { useLogScroll } from "../ui/hooks.ts";
+import { toBlocks, type Block, type EventLine } from "./blocks.ts";
 import { eventText } from "./eventText.ts";
 import { MessageGroup } from "./MessageGroup.tsx";
-
-type EventLine = Extract<Block, { kind: "event" }>["line"];
+import { PresenceRow } from "./PresenceRow.tsx";
 
 const ICONS = {
   join: SignInIcon,
@@ -42,7 +41,7 @@ const EventRow = memo(function EventRow({ line, server }: EventRowProps) {
       <span className="flex w-9 shrink-0 justify-center pt-0.5" aria-hidden="true">
         <Icon size={16} />
       </span>
-      <span className="min-w-0 flex-1 break-words">
+      <span className="min-w-0 flex-1 break-words whitespace-pre-line">
         <Formatted text={eventText(line)} />
       </span>
       <time className="shrink-0 text-xs">{hhmm(line.time)}</time>
@@ -52,16 +51,31 @@ const EventRow = memo(function EventRow({ line, server }: EventRowProps) {
 
 interface MessageListProps {
   readonly window: IrcWindow;
+  readonly onTop: () => void;
 }
 
-export function MessageList({ window: w }: MessageListProps) {
+interface BlockViewProps {
+  readonly block: Block;
+  readonly status: boolean;
+}
+
+function BlockView({ block, status }: BlockViewProps) {
+  if (block.kind === "group") return <MessageGroup nick={block.nick} lines={block.lines} />;
+
+  return block.kind === "presence" ? <PresenceRow lines={block.lines} /> : <EventRow line={block.line} server={status} />;
+}
+
+export function MessageList({ window: w, onTop }: MessageListProps) {
   // The member list already shows who's here, so NAMES replies only show outside joined channels.
   const blocks = useMemo(() => toBlocks(w.joined ? w.lines.filter((l) => l.kind !== "names") : w.lines), [w.joined, w.lines]);
-  const ref = useStickToBottom(w.id, w.lines.length);
+  const ref = useLogScroll({ key: w.id, count: w.lines.length, first: w.lines[0]?.id ?? 0, onTop });
 
   return (
-    <div ref={ref} role="log" aria-label={`Messages in ${w.name}`} className="min-h-0 flex-1 overflow-y-auto pb-3">
-      {blocks.map((block) => (block.kind === "group" ? <MessageGroup key={block.id} nick={block.nick} lines={block.lines} /> : <EventRow key={block.id} line={block.line} server={w.kind === "status"} />))}
+    <div ref={ref} role="log" aria-label={`Messages in ${w.name}`} className="min-h-0 flex-1 overflow-y-auto pt-2 pb-3 [overflow-anchor:none]">
+      {w.history === "loading" && <p className="py-2 text-center text-xs text-kumo-subtle">Loading earlier messages</p>}
+      {blocks.map((block) => (
+        <BlockView key={block.id} block={block} status={w.kind === "status"} />
+      ))}
     </div>
   );
 }

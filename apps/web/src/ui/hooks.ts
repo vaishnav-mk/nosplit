@@ -19,10 +19,26 @@ export function useNow(ms: number): number {
   return now;
 }
 
-/** Keeps a scroll container pinned to the bottom unless the reader scrolled up. Reset when `key` changes. */
-export function useStickToBottom(key: string, count: number): RefObject<HTMLDivElement | null> {
+export interface LogScroll {
+  /** Changes when the window changes; the log re-pins to the bottom. */
+  readonly key: string;
+  readonly count: number;
+  /** Id of the first line, so a prepended history page keeps the reader's place. */
+  readonly first: number;
+  /** Called when the reader nears the top, to load older lines. */
+  readonly onTop: () => void;
+}
+
+/** Keeps a scroll container pinned to the bottom unless the reader scrolled up, and anchored when history arrives above. */
+export function useLogScroll({ key, count, first, onTop }: LogScroll): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const top = useRef(onTop);
+  const last = useRef({ key, first, height: 0 });
+
+  useLayoutEffect(() => {
+    top.current = onTop;
+  });
 
   useEffect(() => {
     const el = ref.current;
@@ -31,6 +47,8 @@ export function useStickToBottom(key: string, count: number): RefObject<HTMLDivE
 
     const onScroll = () => {
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+
+      if (el.scrollTop < 300) top.current();
     };
 
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -45,8 +63,13 @@ export function useStickToBottom(key: string, count: number): RefObject<HTMLDivE
   useLayoutEffect(() => {
     const el = ref.current;
 
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [key, count]);
+    if (!el) return;
+    const previous = last.current;
+
+    if (pinned.current) el.scrollTop = el.scrollHeight;
+    else if (previous.key === key && previous.first !== first) el.scrollTop += el.scrollHeight - previous.height;
+    last.current = { key, first, height: el.scrollHeight };
+  }, [key, count, first]);
 
   return ref;
 }

@@ -6,7 +6,6 @@ import { addActive, addLine, addTo, findWindow, idOf, updateWindow } from "./sta
 import type { ClientState, IrcWindow } from "./types.ts";
 
 const WHOIS = new Map([
-  ["312", "server  "],
   ["313", "operator"],
   ["319", "channels"],
   ["330", "account "],
@@ -128,6 +127,21 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
       return info(last);
     case "433":
       return active(`Nick ${a} is already in use`);
+    case "376":
+    case "422":
+      return state.windows.some((w) => w.kind !== "status") ? info(last) : addTo(info(last), "", { kind: "info", text: "Type /join #channel to join a channel, or /help." }, time);
+    case "312":
+      return active(` server   : ${b} [${c}]`);
+    case "900":
+    case "903":
+      return info(last);
+    case "902":
+    case "904":
+    case "905":
+    case "906":
+      return addTo(state, "", { kind: "error", text: last }, time);
+    case "908":
+      return state;
   }
 
   const whois = WHOIS.get(msg.command);

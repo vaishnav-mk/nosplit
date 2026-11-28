@@ -48,3 +48,26 @@ describe("capStep", () => {
     expect([...state.enabled]).toEqual(["cap-notify"]);
   });
 });
+
+describe("sasl", () => {
+  it("requests sasl only with credentials and PLAIN offered, holding CAP END", () => {
+    const withCreds = (lines: readonly string[]) => {
+      let state = { ...initialCaps, sasl: true };
+      const sent: string[] = [];
+
+      for (const line of lines) {
+        const msg = parse(line);
+
+        if (!msg) throw new Error(`bad line ${line}`);
+        const step = capStep(state, msg);
+        state = step.state;
+        sent.push(...step.send);
+      }
+
+      return sent;
+    };
+
+    expect(withCreds([":srv CAP * LS :sasl=EXTERNAL"])).toEqual(["CAP END"]);
+    expect(withCreds([":srv CAP * LS :sasl server-time", ":srv CAP * ACK :sasl server-time"])).toEqual(["CAP REQ :server-time sasl", "AUTHENTICATE PLAIN"]);
+  });
+});

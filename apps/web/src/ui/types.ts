@@ -1,4 +1,5 @@
 import type { IrcClient } from "../irc/client.ts";
+import type { SaslCredentials } from "../irc/sasl.ts";
 import type { ClientState } from "../irc/types.ts";
 import type { Skin, Theme } from "./prefs.ts";
 
@@ -18,6 +19,7 @@ export interface ChatProps {
 export interface ConnectRequest {
   readonly nick: string;
   readonly url: string;
+  readonly sasl: SaslCredentials | null;
 }
 
 export interface ConnectProps {

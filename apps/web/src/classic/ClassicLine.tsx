@@ -109,7 +109,7 @@ function Names({ line }: NamesProps) {
       </Row>
       {line.total && (
         <Row time={line.time} lead={DASH}>
-          {line.channel}: {line.total}
+          Irssi: {line.channel}: {line.total}
         </Row>
       )}
     </>

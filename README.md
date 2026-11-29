@@ -44,9 +44,25 @@ Measured with [irctest](https://github.com/progval/irctest) against a deployed W
 | nosplit | 92.5% (245 of 265) |
 | Ergo, the reference server | 89.8% (238 of 265) |
 
-Commands: registration with CAP 302, NICK, USER, PING, QUIT, JOIN, PART, TOPIC, NAMES, LIST with ELIST, INVITE, KICK, MODE (channel `beI k l Cimnpst` and `ov`, user `iow`), PRIVMSG, NOTICE, TAGMSG, STATUSMSG, WHO with WHOX, WHOIS, WHOWAS, USERHOST, ISON, AWAY, LUSERS, MOTD, VERSION, TIME, ADMIN, INFO, LINKS, HELP, MONITOR, SETNAME, OPER, KILL, WALLOPS, AUTHENTICATE, REGISTER, CHATHISTORY, and a built-in NickServ.
+Commands: registration with CAP 302, NICK, USER, PING, QUIT, JOIN, PART, TOPIC, NAMES, LIST with ELIST, INVITE, KICK, MODE (channel `beI k l Cimnpstu` and `ov`, user `iow`; `+u` is auditorium mode for very large channels), PRIVMSG, NOTICE, TAGMSG, STATUSMSG, WHO with WHOX, WHOIS, WHOWAS, USERHOST, ISON, AWAY, LUSERS, MOTD, VERSION, TIME, ADMIN, INFO, LINKS, HELP, MONITOR, SETNAME, OPER, KILL, WALLOPS, AUTHENTICATE, REGISTER, CHATHISTORY, and a built-in NickServ.
 
 IRCv3: cap-notify, message-tags, server-time, echo-message, batch, labeled-response, multi-prefix, userhost-in-names, extended-join, away-notify, account-notify, account-tag, setname, invite-notify, sasl (PLAIN), draft/account-registration, draft/chathistory, draft/no-implicit-names, standard replies, UTF8ONLY.
+
+## Scale
+
+Measured with `tools/excessflood`: bots in swarms across 6 regions, over a service binding to a deployed Worker, with joins paced like real arrivals.
+
+| What | Result | Conditions |
+|---|---|---|
+| Concurrent sessions | 50,000, 0.00% message loss, delivery p50 57 ms, p99 125 ms | channels of 10, one message per bot every 30 s, 11 minute ramp, 126 relays |
+| Biggest channel | 49,902 members, delivery p99 332 ms at 1 msg/s, 491 ms at 10 msg/s | `+u` auditorium mode |
+| Big channel without `+u` | 10,000 members | joins paced over 5 minutes; presence lines grow with members squared (51 million at 10,000) |
+| Deliveries into one channel | 500,000 a second clean | 50,000 members at 10 msg/s |
+| Network-wide messages | 20,000 a second (180,000 deliveries a second) clean | 20,000 users |
+| Direct messages across relays | 20,000 a second clean | 10,000 users |
+| Registration | p50 445 ms (US East) to 882 ms (Oceania), p99 1.2 s | at 50,000 users |
+
+1-1.3% of bots in the largest runs lost their WebSocket within the first minute in two US colos. The same happens with plain `fetch`, and neither end logs it, so it's counted as a harness effect, not server loss.
 
 ## Verification
 

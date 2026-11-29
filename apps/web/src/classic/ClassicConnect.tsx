@@ -2,9 +2,11 @@ import { useState } from "react";
 import { match } from "ts-pattern";
 import { hhmm } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
-import { decodeText, defaultServerUrl, usePref } from "../ui/prefs.ts";
+import { Formatted } from "../ui/Formatted.tsx";
+import { decodeText, defaultServerUrl, TCP_HOST, TCP_PORT, usePref } from "../ui/prefs.ts";
 import type { ConnectProps } from "../ui/types.ts";
 import { BANNER } from "./ClassicChat.tsx";
+import { CloudflareLogo } from "./CloudflareLogo.tsx";
 import { Offline, offlineCommand } from "./offline.ts";
 import { Item } from "./StatusBar.tsx";
 
@@ -20,7 +22,16 @@ export function ClassicConnect({ appearance, onConnect }: ConnectProps) {
   const [saved, setSaved] = usePref("nick", decodeText);
   const [nick, setNick] = useState(() => saved || `guest${1000 + Math.floor(Math.random() * 9000)}`);
   const [value, setValue] = useState("");
-  const [lines, setLines] = useState<readonly InfoLine[]>(() => [{ id: 0, time: Date.now(), text: BANNER, error: false }]);
+
+  const [lines, setLines] = useState<readonly InfoLine[]>(() =>
+    [
+      "Welcome to \x02nosplit\x02. Pick a nick with \x0311/nick <name>\x03, then type \x0311/connect\x03. \x0311/help\x03 lists the commands.",
+      `The server is optional. \x0311/connect\x03 alone means \x0311${defaultServerUrl()}\x03`,
+      `Desktop clients: \x0311/connect ${TCP_HOST} ${TCP_PORT}\x03 (plain text, or TLS on the same port with a self-signed certificate for now)`,
+      `HTTPS only? The WebSocket is \x0311${defaultServerUrl()}\x03`,
+    ].map((text, id) => ({ id, time: Date.now(), text, error: false })),
+  );
+
   const now = useNow(10_000);
 
   const say = (text: string, error: boolean) => setLines((held) => [...held, { id: held.length, time: Date.now(), text, error }]);
@@ -46,12 +57,15 @@ export function ClassicConnect({ appearance, onConnect }: ConnectProps) {
         <h1> {BANNER}</h1>
       </header>
       <main role="log" aria-label="Status window" className="min-h-0 flex-1 overflow-y-auto">
+        <CloudflareLogo />
         {lines.map((line) => (
           <p key={line.id} className="flex">
             <span className="shrink-0 whitespace-pre">
-              {hhmm(line.time)} {line.id > 0 && <><span className="text-term-blue">-</span>!<span className="text-term-blue">-</span>{" "}</>}
+              {hhmm(line.time)} <span className="text-term-blue">-</span>!<span className="text-term-blue">-</span>{" "}
             </span>
-            <span className={`min-w-0 break-words ${line.error ? "text-term-red" : ""}`}>{line.text}</span>
+            <span className={`min-w-0 break-words ${line.error ? "text-term-red" : ""}`}>
+              <Formatted text={line.text} />
+            </span>
           </p>
         ))}
       </main>

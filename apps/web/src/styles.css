@@ -19,6 +19,9 @@
   --color-term-yellow: #ffff55;
   --color-term-magenta: #ff55ff;
   --color-term-red: #ff5555;
+  /* Cloudflare's two oranges, for the logo on the start screen. */
+  --color-term-orange: #f38020;
+  --color-term-amber: #fbad41;
 }
 
 html,

@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { defined } from "@nosplit/protocol";
+
 import { Client, SYNC_PREFIX } from "./client.ts";
-import type { ConnectStep, RunConfig, Scenario, Transcript } from "./types.ts";
+import { StepKind, type ConnectStep, type RunConfig, type Scenario, type Transcript } from "./types.ts";
 
 async function register(client: Client, step: ConnectStep, timeoutMs: number): Promise<void> {
   const done = client.waitFor((m) => ["001", "432", "433", "436", "ERROR"].includes(m.command), timeoutMs);
@@ -36,13 +38,13 @@ export async function runScenario(scenario: Scenario, config: RunConfig): Promis
         client.step = index;
       }
 
-      if (step.kind === "connect") {
+      if (step.kind === StepKind.Connect) {
         const client = await Client.open(config.target, config.timeoutMs);
         client.step = index;
         clients.set(step.client, client);
         await register(client, step, config.timeoutMs);
       } else {
-        clients.get(step.client)?.send(step.line);
+        defined(clients.get(step.client), `${step.client} connects before it sends`).send(step.line);
       }
 
       const live = [...clients.values()].filter((client) => !client.closed);

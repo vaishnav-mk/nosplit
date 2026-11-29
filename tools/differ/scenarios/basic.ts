@@ -1,7 +1,7 @@
-import type { ConnectStep, ScenarioFactory, SendStep } from "../src/types.ts";
+import { StepKind, type ConnectStep, type ScenarioFactory, type SendStep } from "../src/types.ts";
 
-const connect = (client: string, nick: string, caps: readonly string[] = []): ConnectStep => ({ kind: "connect", client, nick, caps });
-const send = (client: string, line: string): SendStep => ({ kind: "send", client, line });
+const connect = (client: string, nick: string, caps: readonly string[] = []): ConnectStep => ({ kind: StepKind.Connect, client, nick, caps });
+const send = (client: string, line: string): SendStep => ({ kind: StepKind.Send, client, line });
 
 export const scenarios: readonly ScenarioFactory[] = [
   (n) => ({

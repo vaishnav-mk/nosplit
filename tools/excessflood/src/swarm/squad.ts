@@ -1,3 +1,4 @@
+import { defined } from "@nosplit/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { mergeByRegion } from "../metrics/merge.ts";
 import type { Counts, SwarmStats } from "../metrics/stats.ts";
@@ -33,9 +34,7 @@ function tally(results: readonly PromiseSettledResult<unknown>[], prefix: string
 // two levels of bounded fan-out and each reply is one merged SwarmStats per region.
 export class Squad extends DurableObject<Env> {
   async start(orders: readonly SwarmOrder[]): Promise<Counts> {
-    const first = orders[0];
-
-    if (first === undefined) return [];
+    const first = defined(orders[0], "the conductor never starts an empty squad");
     const roster: Roster = { runId: first.runId, region: first.region, swarms: orders.map((o) => o.swarm) };
     this.ctx.storage.kv.put("roster", roster);
 

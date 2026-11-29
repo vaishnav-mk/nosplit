@@ -1,7 +1,8 @@
+import { defined } from "@nosplit/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { Phase, type SwarmStats } from "../metrics/stats.ts";
 import { summarize, type Summary } from "../metrics/summary.ts";
-import { orders, Region, squadsOf, type Plan } from "../plan.ts";
+import { orders, squadsOf, type Plan, type Region } from "../plan.ts";
 import type { Squad, SquadStats } from "./squad.ts";
 
 interface RunRecord {
@@ -23,7 +24,7 @@ export class Conductor extends DurableObject<Env> {
     // Starting thousands of swarms takes a while; give them a millisecond per bot, up to 30 s, before anyone dials.
     const startAt = Date.now() + START_DELAY_MS + Math.min(30_000, plan.bots);
     const squads = squadsOf(orders(plan, runId, tag, startAt));
-    const record: RunRecord = { runId, plan, swarms: squads.reduce((n, s) => n + s.length, 0), squads: squads.map((s) => s[0]?.region ?? Region.Wnam), startAt, final: null };
+    const record: RunRecord = { runId, plan, swarms: squads.reduce((n, s) => n + s.length, 0), squads: squads.map((s) => defined(s[0], "squads are never empty").region), startAt, final: null };
     this.ctx.storage.kv.put("run", record);
     const started = await Promise.allSettled(squads.map((list, i) => this.squad(record, i).start(list)));
     const failures = started.flatMap((r) => (r.status === "fulfilled" ? r.value : [{ key: `squad start:${String(r.reason)}`.slice(0, 120), n: 1 }]));
@@ -52,7 +53,7 @@ export class Conductor extends DurableObject<Env> {
   }
 
   private squad(record: RunRecord, index: number): DurableObjectStub<Squad> {
-    return this.env.SQUAD.get(this.env.SQUAD.idFromName(`${record.runId}/squad/${index}`), { locationHint: record.squads[index] ?? Region.Wnam });
+    return this.env.SQUAD.get(this.env.SQUAD.idFromName(`${record.runId}/squad/${index}`), { locationHint: defined(record.squads[index], "one region per squad") });
   }
 
   private async collect(record: RunRecord, ask: (stub: DurableObjectStub<Squad>) => Promise<SquadStats>): Promise<Summary> {

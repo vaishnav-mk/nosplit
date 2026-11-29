@@ -1,12 +1,16 @@
+export const StepKind = { Connect: "connect", Send: "send" } as const;
+
+export type StepKind = (typeof StepKind)[keyof typeof StepKind];
+
 export interface ConnectStep {
-  readonly kind: "connect";
+  readonly kind: typeof StepKind.Connect;
   readonly client: string;
   readonly nick: string;
   readonly caps: readonly string[];
 }
 
 export interface SendStep {
-  readonly kind: "send";
+  readonly kind: typeof StepKind.Send;
   readonly client: string;
   readonly line: string;
 }

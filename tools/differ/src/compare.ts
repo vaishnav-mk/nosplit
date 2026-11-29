@@ -1,9 +1,13 @@
 import type { Message } from "@nosplit/protocol";
 
 import type { Line } from "./normalise.ts";
-import type { Step } from "./types.ts";
+import { StepKind, type Step } from "./types.ts";
 
-export type ParamDiff = number | "source" | "tags" | "count" | null;
+export const ParamField = { Source: "source", Tags: "tags", Count: "count" } as const;
+
+export type ParamField = (typeof ParamField)[keyof typeof ParamField];
+
+export type ParamDiff = number | ParamField | null;
 
 export interface DiffRecord {
   readonly scenario: string;
@@ -34,7 +38,7 @@ export function describeStep(step: Step | undefined): string {
     return "<end>";
   }
 
-  return step.kind === "connect" ? `${step.client}: CONNECT ${step.nick}${step.caps.length > 0 ? ` caps=${step.caps.join(",")}` : ""}` : `${step.client}: ${step.line}`;
+  return step.kind === StepKind.Connect ? `${step.client}: CONNECT ${step.nick}${step.caps.length > 0 ? ` caps=${step.caps.join(",")}` : ""}` : `${step.client}: ${step.line}`;
 }
 
 function paramDiff(a: Message | null, b: Message | null): ParamDiff {
@@ -52,7 +56,7 @@ function paramDiff(a: Message | null, b: Message | null): ParamDiff {
     return a.params.length;
   }
 
-  return a.source === b.source ? "tags" : "source";
+  return a.source === b.source ? ParamField.Tags : ParamField.Source;
 }
 
 const commandOf = (line: Line | undefined): string => (line === undefined ? "<end>" : (line.message?.command ?? line.text));

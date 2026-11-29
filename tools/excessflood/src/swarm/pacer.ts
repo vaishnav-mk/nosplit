@@ -1,3 +1,4 @@
+import { defined } from "@nosplit/protocol";
 import { DM, type Recorder } from "../metrics/stats.ts";
 import type { BotSpec, Region } from "../plan.ts";
 
@@ -39,7 +40,7 @@ export class Pacer {
 
   tick(link: Link, nick: string, now: number, sendFrom: number, sendUntil: number): void {
     const { steps } = this.rates;
-    const x = steps[Math.floor(((now - sendFrom) * steps.length) / (sendUntil - sendFrom))] ?? 1;
+    const x = defined(steps[Math.floor(((now - sendFrom) * steps.length) / (sendUntil - sendFrom))], "ticks fall inside the send window and rateSteps is non-empty");
     const step = steps.length > 1 ? ` x${x}` : "";
 
     // A new step reschedules from now: at a low per-bot rate the next send could be hours away at the old rate.

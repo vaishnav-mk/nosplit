@@ -1,4 +1,4 @@
-import type { Status, TestResult } from "./junit.ts";
+import { Status, type TestResult } from "./junit.ts";
 
 export type Counts = Record<Status, number> & { total: number };
 
@@ -82,7 +82,7 @@ const row = (cells: readonly (string | number)[]): string => `| ${cells.join(" |
 export function renderMarkdown(report: Report): string {
   const t = report.totals;
   const i = report.important;
-  const notPassed = report.tests.filter((test) => test.status !== "passed");
+  const notPassed = report.tests.filter((test) => test.status !== Status.Passed);
 
   const lines = [
     `# irctest: ${report.label}`,

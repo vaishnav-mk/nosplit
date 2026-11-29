@@ -1,4 +1,6 @@
-import type { Namer, Scenario, Step } from "./types.ts";
+import { defined } from "@nosplit/protocol";
+
+import { StepKind, type Namer, type Scenario, type Step } from "./types.ts";
 
 // mulberry32: tiny, seedable, good enough to pick commands.
 export function rng(seed: number): () => number {
@@ -31,18 +33,12 @@ export function generateScenario(seed: number, name: Namer, length = 20): Scenar
   const random = rng(seed);
 
   const pick = <T>(items: readonly T[]): T => {
-    const item = items[Math.floor(random() * items.length)];
-
-    if (item === undefined) {
-      throw new Error("pick from an empty list");
-    }
-
-    return item;
+    return defined(items[Math.floor(random() * items.length)], "pick from a non-empty list");
   };
 
   const actors: Actor[] = Array.from({ length: 2 + Math.floor(random() * 3) }, (_, i) => ({ client: `c${i + 1}`, nick: name(`n${i + 1}`), live: true }));
   const channels = [`#${name("a")}`, `#${name("b")}`];
-  const steps: Step[] = actors.map((actor) => ({ kind: "connect", client: actor.client, nick: actor.nick, caps: pick(CAP_SETS) }));
+  const steps: Step[] = actors.map((actor) => ({ kind: StepKind.Connect, client: actor.client, nick: actor.nick, caps: pick(CAP_SETS) }));
   const text = (): string => Array.from({ length: 1 + Math.floor(random() * 4) }, () => pick(WORDS)).join(" ");
   let renames = 0;
 
@@ -55,7 +51,7 @@ export function generateScenario(seed: number, name: Namer, length = 20): Scenar
     const command = WEIGHTS.find(([, weight]) => (roll -= weight) < 0)?.[0] ?? "JOIN";
 
     const send = (line: string): void => {
-      steps.push({ kind: "send", client: actor.client, line });
+      steps.push({ kind: StepKind.Send, client: actor.client, line });
     };
 
     switch (command) {

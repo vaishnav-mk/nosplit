@@ -1,3 +1,4 @@
+import { defined } from "@nosplit/protocol";
 import * as v from "valibot";
 
 export const Region = { Wnam: "wnam", Enam: "enam", Sam: "sam", Weur: "weur", Eeur: "eeur", Apac: "apac", Oc: "oc", Afr: "afr", Me: "me" } as const;
@@ -109,7 +110,7 @@ export function orders(plan: Plan, runId: string, tag: string, startAt: number):
     runId,
     tag,
     swarm,
-    region: plan.regions[swarm % plan.regions.length] ?? Region.Wnam,
+    region: defined(plan.regions[swarm % plan.regions.length], "the schema requires a region"),
     firstBot: swarm * per,
     botCount: Math.min(per, plan.bots - swarm * per),
     startAt,

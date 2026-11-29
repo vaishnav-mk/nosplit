@@ -1,4 +1,6 @@
-export type Status = "passed" | "failed" | "error" | "skipped";
+export const Status = { Passed: "passed", Failed: "failed", Error: "error", Skipped: "skipped" } as const;
+
+export type Status = (typeof Status)[keyof typeof Status];
 
 export interface TestResult {
   readonly id: string;
@@ -54,7 +56,7 @@ export function parseJunit(xml: string): TestResult[] {
     const body = match.groups?.["body"] ?? "";
     const child = /<(?<tag>failure|error|skipped)\b(?<childAttrs>[^>]*)/u.exec(body);
     const tag = child?.groups?.["tag"];
-    const status: Status = tag === "failure" ? "failed" : tag === "error" ? "error" : tag === "skipped" ? "skipped" : "passed";
+    const status = tag === "failure" ? Status.Failed : tag === "error" ? Status.Error : tag === "skipped" ? Status.Skipped : Status.Passed;
     const id = nodeId(attribute(attrs, "classname"), attribute(attrs, "name"));
     results.push({
       id,

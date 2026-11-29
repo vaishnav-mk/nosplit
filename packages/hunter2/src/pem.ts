@@ -14,10 +14,12 @@ function decodePem(text: string): PemBlock[] {
   return blocks;
 }
 
-const keyLabels = new Set(["PRIVATE KEY", "EC PRIVATE KEY", "RSA PRIVATE KEY"]);
+const PemLabel = { Certificate: "CERTIFICATE", PrivateKey: "PRIVATE KEY", EcPrivateKey: "EC PRIVATE KEY", RsaPrivateKey: "RSA PRIVATE KEY" } as const;
+
+const keyLabels: ReadonlySet<string> = new Set([PemLabel.PrivateKey, PemLabel.EcPrivateKey, PemLabel.RsaPrivateKey]);
 
 export function certificatesFromPem(text: string): Uint8Array[] {
-  const certs = decodePem(text).flatMap((block) => (block.label === "CERTIFICATE" ? [block.der] : []));
+  const certs = decodePem(text).flatMap((block) => (block.label === PemLabel.Certificate ? [block.der] : []));
 
   if (certs.length === 0) throw new Error("hunter2: no CERTIFICATE block in certificate chain PEM");
 

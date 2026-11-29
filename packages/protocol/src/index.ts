@@ -4,6 +4,8 @@ export * from "./ctcp.ts";
 
 export * from "./formatting.ts";
 
+export * from "./invariant.ts";
+
 export * from "./isupport.ts";
 
 export * from "./mask.ts";

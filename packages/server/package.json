@@ -9,10 +9,11 @@
     "deploy": "mkdir -p ../../apps/web/dist && wrangler deploy"
   },
   "dependencies": {
+    "@nosplit/hunter2": "*",
     "@nosplit/protocol": "*",
     "durability": "5.5.1",
-    "valibot": "^1.1.0",
-    "@nosplit/hunter2": "*"
+    "ts-pattern": "^5.9.2",
+    "valibot": "^1.1.0"
   },
   "devDependencies": {
     "wrangler": "^4.169.0"

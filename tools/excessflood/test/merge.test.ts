@@ -46,7 +46,7 @@ describe("mergeByRegion", () => {
 
 describe("squadsOf", () => {
   it("groups swarms by region in bounded slices", () => {
-    const plan = parse(PlanSchema, { label: "t", target: "wss://x/irc", bots: 2000, botsPerSwarm: 10, regions: ["wnam", "apac"], channels: { smallSize: 10 }, rate: { small: 0 }, durationS: 1 });
+    const plan = parse(PlanSchema, { label: "t", bots: 2000, botsPerSwarm: 10, regions: ["wnam", "apac"], channels: { smallSize: 10 }, rate: { small: 0 }, durationS: 1 });
     const squads = squadsOf(orders(plan, "run", "tag", 0));
     expect(squads.map((s) => [s[0]?.region, s.length])).toEqual([
       ["wnam", 50],

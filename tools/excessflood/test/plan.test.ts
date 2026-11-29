@@ -6,7 +6,6 @@ import { Recorder } from "../src/stats.ts";
 
 const plan = v.parse(PlanSchema, {
   label: "t",
-  target: "wss://example.com/irc",
   bots: 25,
   botsPerSwarm: 10,
   channels: { smallSize: 10, big: 2, bigEvery: 5 },
@@ -17,9 +16,11 @@ const plan = v.parse(PlanSchema, {
 describe("plan", () => {
   it("fills defaults and rejects bad input", () => {
     expect(plan.via).toBe("fetch");
+    expect(plan.target).toBe("nosplit-dev-limits");
+    expect(v.parse(PlanSchema, { ...plan, target: "nosplit" }).target).toBe("nosplit");
     expect(plan.regions).toHaveLength(9);
     expect(v.safeParse(PlanSchema, { ...plan, bots: 0 }).success).toBe(false);
-    expect(v.safeParse(PlanSchema, { ...plan, target: "http://x" }).success).toBe(false);
+    expect(v.safeParse(PlanSchema, { ...plan, target: "wss://nosplit.wishee.workers.dev/irc" }).success).toBe(false);
     expect(v.safeParse(PlanSchema, { ...plan, regions: ["mars"] }).success).toBe(false);
   });
 
@@ -58,7 +59,7 @@ describe("bot", () => {
   it("registers with caps, joins, sends and measures delivery", () => {
     const stats = new Recorder();
     const sent: string[] = [];
-    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 1, big: 0, dm: 0, byChannel: false, steps: [1] }, stats);
+    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 1, big: 0, dm: 0, byChannel: false, steps: [1], keepaliveMs: 0 }, stats);
     bot.dialing(0);
     bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 50);
     bot.line(":srv CAP * LS * :multi-prefix echo-message", 60);
@@ -94,10 +95,40 @@ describe("bot", () => {
     expect(stats.disconnects.get("close:1006")).toBe(1);
   });
 
+  it("pings on the keepalive interval while the socket is open", () => {
+    const sent: string[] = [];
+    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 0, big: 0, dm: 0, byChannel: false, steps: [1], keepaliveMs: 1000 }, new Recorder());
+    bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 0);
+    bot.tick(999, 5000, 6000);
+    bot.tick(1000, 5000, 6000);
+    bot.tick(1500, 5000, 6000);
+    expect(sent.filter((line) => line.startsWith("PING "))).toEqual(["PING :xf1000"]);
+  });
+
+  it("counts a redial that gets back into its channels as reconnected, without timing it again", () => {
+    const stats = new Recorder();
+    const sent: string[] = [];
+    const bot = new Bot(botSpec({ ...plan, channels: { ...plan.channels, big: 0 } }, "abcd", 0), "weur", { small: 0, big: 0, dm: 0, byChannel: false, steps: [1], keepaliveMs: 0 }, stats);
+
+    const join = (at: number) => {
+      bot.opened({ send: sent.push.bind(sent), close: () => undefined }, at);
+      bot.line(":srv 001 xfabcd0 :Welcome", at + 1);
+      bot.line(":xfabcd0!u@h JOIN #xf-abcd-s0", at + 2);
+    };
+
+    join(0);
+    expect(bot.closed("close:1006")).toBe(true);
+    expect(bot.closed("close:1006")).toBe(false);
+    join(100);
+    expect([stats.open, stats.joined, stats.reconnected, bot.drops]).toEqual([1, 1, 1, 1]);
+    expect(stats.timings.get("join")?.n).toBe(1);
+    expect(stats.disconnects.get("close:1006")).toBe(1);
+  });
+
   it("skips CAP REQ when nothing wanted is offered, and does not count its own quit", () => {
     const stats = new Recorder();
     const sent: string[] = [];
-    const bot = new Bot(botSpec(plan, "abcd", 1), "oc", { small: 0, big: 0, dm: 0, byChannel: false, steps: [1] }, stats);
+    const bot = new Bot(botSpec(plan, "abcd", 1), "oc", { small: 0, big: 0, dm: 0, byChannel: false, steps: [1], keepaliveMs: 0 }, stats);
     bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 0);
     bot.line(":srv CAP * LS :sasl", 1);
     expect(sent.at(-1)).toBe("CAP END");
@@ -109,7 +140,7 @@ describe("bot", () => {
 
   it("reschedules at each rate step, so a slow first step can't hold back the next", () => {
     const stats = new Recorder();
-    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 0.0001, big: 0, dm: 0, byChannel: false, steps: [1, 100_000] }, stats);
+    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 0.0001, big: 0, dm: 0, byChannel: false, steps: [1, 100_000], keepaliveMs: 0 }, stats);
     bot.opened({ send: () => undefined, close: () => undefined }, 0);
     bot.line(":srv 001 xfabcd0 :Welcome", 1);
     bot.line(":xfabcd0!u@h JOIN #xf-abcd-s0", 2);
@@ -126,7 +157,7 @@ describe("bot", () => {
     expect(spec.dm).not.toContain(spec.nick);
     const stats = new Recorder();
     const sent: string[] = [];
-    const bot = new Bot(spec, "weur", { ...dmPlan.rate, byChannel: true, steps: [1, 10] }, stats);
+    const bot = new Bot(spec, "weur", { ...dmPlan.rate, byChannel: true, steps: [1, 10], keepaliveMs: 0 }, stats);
     bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 0);
     bot.line(":srv 001 xfabcd3 :Welcome", 1);
     bot.line(":xfabcd3!u@h JOIN #xf-abcd-s0", 2);

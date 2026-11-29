@@ -1,6 +1,6 @@
 {
  "label": "scale-5000",
- "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc",
+ "target": "nosplit-dev-limits",
  "via": "binding",
  "bots": 5000,
  "botsPerSwarm": 50,

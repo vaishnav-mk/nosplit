@@ -1,5 +1,5 @@
 import { histogram, mergeWire, toWire, type Histogram } from "./histogram.ts";
-import { PHASE_ORDER, type Count, type SwarmStats, type Timed, type Timing } from "./stats.ts";
+import { MAX_DROPS, PHASE_ORDER, type Count, type Drop, type SwarmStats, type Timed, type Timing } from "./stats.ts";
 
 interface Merged {
   head: SwarmStats;
@@ -7,6 +7,7 @@ interface Merged {
   readonly timings: Map<Timing, Histogram>;
   readonly latency: Map<string, Histogram>;
   readonly counts: Map<CountField, Map<string, number>>;
+  readonly drops: Drop[];
 }
 
 type CountField = "sentBy" | "members" | "errors" | "disconnects";
@@ -38,14 +39,14 @@ export function mergeByRegion(stats: readonly SwarmStats[]): SwarmStats[] {
     const entry = regions.get(s.region);
 
     if (entry === undefined) {
-      const fresh: Merged = { head: s, colos: new Set(), timings: new Map(), latency: new Map(), counts: new Map(COUNT_FIELDS.map((f) => [f, new Map()])) };
+      const fresh: Merged = { head: s, colos: new Set(), timings: new Map(), latency: new Map(), counts: new Map(COUNT_FIELDS.map((f) => [f, new Map()])), drops: [] };
 
       regions.set(s.region, fresh);
       merge(fresh, s, true);
     } else merge(entry, s, false);
   }
 
-  return [...regions.values()].map(({ head, colos, timings, latency, counts: byField }) => ({
+  return [...regions.values()].map(({ head, colos, timings, latency, counts: byField, drops }) => ({
     ...head,
     colo: [...colos].sort().join(","),
     timings: wire(timings),
@@ -54,6 +55,7 @@ export function mergeByRegion(stats: readonly SwarmStats[]): SwarmStats[] {
     members: counts(byField.get("members")),
     errors: counts(byField.get("errors")),
     disconnects: counts(byField.get("disconnects")),
+    drops,
   }));
 }
 
@@ -61,6 +63,7 @@ function merge(into: Merged, s: SwarmStats, first: boolean): void {
   for (const colo of s.colo.split(",")) into.colos.add(colo);
   addTimed(into.timings, s.timings);
   addTimed(into.latency, s.latency);
+  into.drops.push(...s.drops.slice(0, MAX_DROPS - into.drops.length));
 
   for (const field of COUNT_FIELDS) {
     const map = into.counts.get(field) ?? new Map<string, number>();
@@ -85,5 +88,6 @@ function merge(into: Merged, s: SwarmStats, first: boolean): void {
     sent: h.sent + s.sent,
     received: h.received + s.received,
     presence: h.presence + s.presence,
+    reconnected: h.reconnected + s.reconnected,
   };
 }

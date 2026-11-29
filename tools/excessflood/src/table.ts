@@ -8,6 +8,9 @@ export interface Verdict {
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
+
+// Raw unexpected closes, reconnected or not; Summary.drops is a capped sample.
+const dropped = (s: Summary) => s.disconnects.reduce((n, c) => n + c.n, 0);
 const q = (x: Quantiles) => `${x.p50}/${x.p90}/${x.p99}/${x.max}`;
 
 export function judge(summary: Summary, ramp: Ramp): Verdict {
@@ -43,7 +46,7 @@ export function live(s: Summary): string {
   return [
     head,
     regions,
-    `latency ms p50/p90/p99/max ${q(s.latency)} (n=${s.latency.n})  loss ${pct(s.loss)}  errors ${pct(s.errorRate)}  presence lines ${s.presence}`,
+    `latency ms p50/p90/p99/max ${q(s.latency)} (n=${s.latency.n})  loss ${pct(s.loss)}  errors ${pct(s.errorRate)}  drops ${dropped(s)} reconnected ${s.reconnected}  presence lines ${s.presence}`,
     timings,
     faults,
   ].join("\n");
@@ -53,14 +56,14 @@ export function markdown(label: string, steps: readonly Summary[], verdicts: rea
   const lines = [
     `# excessflood ${label}`,
     "",
-    "| bots | joined | sent | received | expected | loss | errors | p50 | p90 | p99 | max | verdict |",
-    "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+    "| bots | joined | sent | received | expected | loss | errors | drops | reconnected | p50 | p90 | p99 | max | verdict |",
+    "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|",
   ];
 
   steps.forEach((s, i) => {
     const l = s.latency;
     const verdict = verdicts[i]?.pass === false ? `fail: ${verdicts[i]?.reasons.join("; ")}` : "pass";
-    lines.push(`| ${s.bots} | ${s.joined} | ${s.sent} | ${s.received} | ${s.expected} | ${pct(s.loss)} | ${pct(s.errorRate)} | ${l.p50} | ${l.p90} | ${l.p99} | ${l.max} | ${verdict} |`);
+    lines.push(`| ${s.bots} | ${s.joined} | ${s.sent} | ${s.received} | ${s.expected} | ${pct(s.loss)} | ${pct(s.errorRate)} | ${dropped(s)} | ${s.reconnected} | ${l.p50} | ${l.p90} | ${l.p99} | ${l.max} | ${verdict} |`);
   });
 
   const last = steps.at(-1);

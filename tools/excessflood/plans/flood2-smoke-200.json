@@ -1,0 +1,5 @@
+{ "label": "flood2-smoke-200", "target": "nosplit-dev-limits", "via": "binding",
+  "bots": 200, "botsPerSwarm": 25, "regions": ["wnam", "enam", "weur", "eeur", "apac", "oc"],
+  "connectConcurrency": 1, "dialEveryMs": 1000,
+  "channels": { "smallSize": 10 }, "rate": { "small": 0.0333 },
+  "warmupS": 45, "durationS": 60, "drainS": 10 }

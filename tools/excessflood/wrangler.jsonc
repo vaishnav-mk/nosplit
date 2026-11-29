@@ -6,7 +6,7 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "limits": { "cpu_ms": 300000 },
-  "secrets": { "required": ["FLOOD_TOKEN"] },
+  "secrets": { "required": ["FLOOD_TOKEN", "LOADTEST_TOKEN_NOSPLIT", "LOADTEST_TOKEN_DEV_LIMITS"] },
   "durable_objects": {
     "bindings": [
       { "name": "SWARM", "class_name": "Swarm" },
@@ -18,6 +18,10 @@
     { "tag": "v1", "new_sqlite_classes": ["Swarm", "Conductor"] },
     { "tag": "v2", "new_sqlite_classes": ["Squad"] }
   ],
-  // Service-binding mode (plan "via": "binding"). Point at the target Worker's script name.
-  "services": [{ "binding": "TARGET", "service": "nosplit-dev-limits" }]
+  // One binding per plan "target" (src/plan.ts TARGETS); each nosplit target has its own LOADTEST_TOKEN_* secret.
+  "services": [
+    { "binding": "NOSPLIT", "service": "nosplit" },
+    { "binding": "DEV_LIMITS", "service": "nosplit-dev-limits" },
+    { "binding": "MOCK", "service": "excessflood-mock" }
+  ]
 }

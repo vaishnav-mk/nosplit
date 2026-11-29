@@ -1,24 +1,9 @@
 import { parse, parseSource } from "@nosplit/protocol";
 import type { BotSpec, Region } from "./plan.ts";
+import { Pacer, PREFIX, type BotConfig, type Link } from "./pacer.ts";
 import { DM, type Recorder } from "./stats.ts";
 
-export interface Link {
-  send(line: string): void;
-  close(): void;
-}
-
-// Messages per second per bot by kind, and whether delivery latency is keyed by channel too.
-export interface BotConfig {
-  readonly small: number;
-  readonly big: number;
-  readonly dm: number;
-  readonly byChannel: boolean;
-  // Rate multipliers over equal parts of the send window (plan.rateSteps).
-  readonly steps: readonly number[];
-}
-
 const WANTED_CAPS = ["echo-message", "draft/no-implicit-names"];
-const PREFIX = "xf ";
 
 export class Bot {
   private nick: string;
@@ -27,15 +12,12 @@ export class Bot {
   private pending = new Set<string>();
   private inside = new Set<string>();
   private dialedAt = 0;
-  private openedAt = 0;
   private welcomedAt = 0;
-  private nextSmall = Infinity;
-  private nextBig = Infinity;
-  private nextDm = Infinity;
-  private bigTurn = 0;
-  private dmTurn = 0;
-  private step = "";
-  private seq = 0;
+  private nextPing = Infinity;
+  private readonly pacer: Pacer;
+  openedAt = 0;
+  // Unexpected closes so far; after the first, timings are skipped so redials don't skew register and join.
+  drops = 0;
   link: Link | null = null;
   quitting = false;
 
@@ -46,6 +28,7 @@ export class Bot {
     private readonly stats: Recorder,
   ) {
     this.nick = spec.nick;
+    this.pacer = new Pacer(spec, region, rates, stats);
   }
 
   dialing(now: number): void {
@@ -56,20 +39,25 @@ export class Bot {
     this.link = link;
     this.openedAt = now;
     this.state = "registering";
+    this.nick = this.spec.nick;
+    this.caps = [];
+    this.nextPing = this.rates.keepaliveMs > 0 ? now + this.rates.keepaliveMs : Infinity;
     this.stats.open++;
-    this.stats.time("connect", now - this.dialedAt);
+
+    if (this.drops === 0) this.stats.time("connect", now - this.dialedAt);
     link.send("CAP LS 302");
     link.send(`NICK ${this.nick}`);
     link.send(`USER ${this.nick} 0 * :excessflood`);
   }
 
-  closed(reason: string): void {
+  // True for an unexpected close: a drop the swarm may redial.
+  closed(reason: string): boolean {
     const was = this.state;
     this.state = "closed";
     this.link = null;
 
     // Our own shutdown keeps the counts as they stood, so final loss is computed against real membership.
-    if (was === "closed" || this.quitting) return;
+    if (was === "closed" || this.quitting) return false;
 
     if (was !== "dialing") this.stats.open--;
 
@@ -80,6 +68,9 @@ export class Bot {
     for (const channel of this.inside) this.stats.member(channel, -1);
     this.inside.clear();
     this.stats.disconnect(reason);
+    this.drops++;
+
+    return true;
   }
 
   line(raw: string, now: number): void {
@@ -99,7 +90,8 @@ export class Bot {
         this.welcomedAt = now;
         this.state = "joining";
         this.stats.registered++;
-        this.stats.time("register", now - this.openedAt);
+
+        if (this.drops === 0) this.stats.time("register", now - this.openedAt);
         this.pending = new Set(this.channels());
 
         return link.send(`JOIN ${[...this.pending].join(",")}`);
@@ -125,35 +117,16 @@ export class Bot {
   }
 
   tick(now: number, sendFrom: number, sendUntil: number): void {
-    if (this.state !== "joined" || this.link === null || now < sendFrom || now >= sendUntil) return;
-    const { steps } = this.rates;
-    const x = steps[Math.floor(((now - sendFrom) * steps.length) / (sendUntil - sendFrom))] ?? 1;
-    const step = steps.length > 1 ? ` x${x}` : "";
-
-    // A new step reschedules from now: at a low per-bot rate the next send could be hours away at the old rate.
-    if (step !== this.step || (this.nextSmall === Infinity && this.nextBig === Infinity && this.nextDm === Infinity)) {
-      const first = (rate: number, any: boolean): number => (rate > 0 && any ? now + Math.random() * (1000 / (rate * x)) : Infinity);
-
-      this.step = step;
-      this.nextSmall = first(this.rates.small, this.spec.small !== null);
-      this.nextBig = first(this.rates.big, this.spec.big.length > 0);
-      this.nextDm = first(this.rates.dm, this.spec.dm.length > 0);
+    if (this.link !== null && now >= this.nextPing) {
+      this.nextPing = now + this.rates.keepaliveMs;
+      this.link.send(`PING :${PREFIX.trim()}${now}`);
     }
 
-    for (; this.nextSmall <= now; this.nextSmall += 1000 / (this.rates.small * x)) this.say(this.link, this.spec.small ?? "", now);
-
-    for (; this.nextBig <= now; this.nextBig += 1000 / (this.rates.big * x)) this.say(this.link, this.spec.big[this.bigTurn++ % this.spec.big.length] ?? "", now);
-
-    for (; this.nextDm <= now; this.nextDm += 1000 / (this.rates.dm * x)) this.say(this.link, this.spec.dm[this.dmTurn++ % this.spec.dm.length] ?? "", now);
+    if (this.state === "joined" && this.link !== null && now >= sendFrom && now < sendUntil) this.pacer.tick(this.link, this.nick, now, sendFrom, sendUntil);
   }
 
   private channels(): string[] {
     return this.spec.small === null ? [...this.spec.big] : [this.spec.small, ...this.spec.big];
-  }
-
-  private say(link: Link, channel: string, now: number): void {
-    link.send(`PRIVMSG ${channel} :${PREFIX}${now} ${this.region} ${this.nick}.${this.seq++}${this.step}`);
-    this.stats.message(channel.startsWith("#") ? channel : DM);
   }
 
   private cap(link: Link, sub: string, list: string, more: boolean): void {
@@ -181,6 +154,8 @@ export class Bot {
     if (this.pending.size > 0 || this.state !== "joining") return;
     this.state = "joined";
     this.stats.joined++;
+
+    if (this.drops > 0) return void this.stats.reconnected++;
     this.stats.time("join", now - this.welcomedAt);
   }
 

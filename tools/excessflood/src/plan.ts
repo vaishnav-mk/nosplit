@@ -4,6 +4,11 @@ export const REGIONS = ["wnam", "enam", "sam", "weur", "eeur", "apac", "oc", "af
 
 export type Region = (typeof REGIONS)[number];
 
+// Worker script names, each with a service binding in wrangler.jsonc. Production must be named explicitly.
+export const TARGETS = ["nosplit-dev-limits", "nosplit", "excessflood-mock"] as const;
+
+export type Target = (typeof TARGETS)[number];
+
 const count = (min: number, max: number) => v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max));
 const rate = v.pipe(v.number(), v.minValue(0), v.maxValue(100));
 
@@ -18,7 +23,7 @@ const RampSchema = v.object({
 
 export const PlanSchema = v.object({
   label: v.pipe(v.string(), v.regex(/^[\w.-]{1,64}$/)),
-  target: v.pipe(v.string(), v.regex(/^wss?:\/\/\S+$/)),
+  target: v.optional(v.picklist(TARGETS), "nosplit-dev-limits"),
   via: v.optional(v.picklist(["fetch", "binding"]), "fetch"),
   bots: count(1, 1_000_000),
   botsPerSwarm: count(1, 5_000),
@@ -44,6 +49,10 @@ export const PlanSchema = v.object({
   warmupS: v.optional(count(1, 3600), 30),
   durationS: count(1, 3600),
   drainS: v.optional(count(1, 120), 5),
+  // Redials per bot after an unexpected close, with backoff; counted as reconnected, not as errors. 0: drops stay errors.
+  reconnects: v.optional(count(0, 10), 3),
+  // Seconds between client PINGs on each socket. Idle sockets from IAD/EWR swarms die with 1006 after 17-85 s; 0: no PINGs.
+  keepaliveS: v.optional(count(0, 600), 15),
   ramp: v.optional(RampSchema),
 });
 

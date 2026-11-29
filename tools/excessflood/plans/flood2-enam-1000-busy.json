@@ -1,0 +1,5 @@
+{ "label": "flood2-enam-1000-busy", "target": "nosplit-dev-limits", "via": "binding",
+  "bots": 1000, "botsPerSwarm": 25, "regions": ["enam"],
+  "connectConcurrency": 25, "dialEveryMs": 0,
+  "channels": { "smallSize": 10 }, "rate": { "small": 0.0333 },
+  "warmupS": 15, "durationS": 180, "drainS": 5 }

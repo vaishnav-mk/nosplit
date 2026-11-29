@@ -1,4 +1,4 @@
-{ "label": "dev-100-fetch", "target": "wss://nosplit-dev-core.wishee.workers.dev/irc", "via": "fetch",
+{ "label": "dev-100-fetch", "target": "nosplit-dev-limits", "via": "fetch",
   "bots": 100, "botsPerSwarm": 8,
   "channels": { "smallSize": 10, "big": 1, "bigEvery": 1 }, "rate": { "small": 0.2, "big": 0.05 },
   "warmupS": 30, "durationS": 30 }

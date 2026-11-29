@@ -1,4 +1,4 @@
-{ "label": "exp-relay-weur-1000", "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc", "via": "binding",
+{ "label": "exp-relay-weur-1000", "target": "nosplit-dev-limits", "via": "binding",
   "bots": 1000, "botsPerSwarm": 100, "regions": ["weur"], "connectConcurrency": 10,
   "channels": { "smallSize": 10, "big": 1, "bigEvery": 1 }, "rate": { "small": 0.02, "big": 0.005 },
   "warmupS": 60, "durationS": 60, "drainS": 10 }

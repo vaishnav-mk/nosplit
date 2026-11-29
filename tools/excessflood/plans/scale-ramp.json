@@ -1,4 +1,4 @@
-{ "label": "scale-ramp", "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc", "via": "binding",
+{ "label": "scale-ramp", "target": "nosplit-dev-limits", "via": "binding",
   "bots": 1000, "botsPerSwarm": 50, "regions": ["wnam", "eeur", "apac"],
   "connectConcurrency": 1, "dialEveryMs": 1500,
   "channels": { "smallSize": 10, "big": 1, "bigEvery": 3 }, "rate": { "small": 0.05, "big": 0.001 },

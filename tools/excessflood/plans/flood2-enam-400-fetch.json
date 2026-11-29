@@ -1,0 +1,5 @@
+{ "label": "flood2-enam-400-fetch", "keepaliveS": 0, "target": "nosplit-dev-limits", "via": "fetch",
+  "bots": 400, "botsPerSwarm": 8, "regions": ["enam"],
+  "connectConcurrency": 1, "dialEveryMs": 2000,
+  "channels": { "smallSize": 10 }, "rate": { "small": 0.0333 },
+  "warmupS": 60, "durationS": 180, "drainS": 5 }

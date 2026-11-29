@@ -1,5 +1,5 @@
 import { histogram, mergeWire, quantiles, type Histogram, type Quantiles } from "./histogram.ts";
-import { DM, PHASE_ORDER, type Counts, type Phase, type SwarmStats, type Timing } from "./stats.ts";
+import { DM, MAX_DROPS, PHASE_ORDER, type Counts, type Drop, type Phase, type SwarmStats, type Timing } from "./stats.ts";
 
 export interface RegionRow {
   readonly region: string;
@@ -39,8 +39,10 @@ export interface Summary {
   readonly sent: number;
   readonly received: number;
   readonly presence: number;
+  readonly reconnected: number;
   readonly expected: number;
   readonly loss: number;
+  // Errors plus disconnects, minus drops that reconnected, per bot.
   readonly errorRate: number;
   readonly timings: readonly TimingRow[];
   // Register and join per bot region: where the server's round trips cost most.
@@ -50,6 +52,7 @@ export interface Summary {
   readonly regions: readonly RegionRow[];
   readonly errors: Counts;
   readonly disconnects: Counts;
+  readonly drops: readonly Drop[];
 }
 
 export interface RunHead {
@@ -122,7 +125,8 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
   for (const [channel, sent] of sentBy) expected += channel === DM ? sent : sent * Math.max(0, (members.get(channel) ?? 0) - 1);
   const received = total("received");
   const bots = total("bots");
-  const faults = [...errors.values(), ...disconnects.values()].reduce((a, b) => a + b, 0);
+  const reconnected = stats.reduce((n, s) => n + s.reconnected, 0);
+  const faults = [...errors.values(), ...disconnects.values()].reduce((a, b) => a + b, -reconnected);
 
   return {
     runId: head.runId,
@@ -138,6 +142,7 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
     sent: total("sent"),
     received,
     presence: stats.reduce((n, s) => n + s.presence, 0),
+    reconnected,
     expected,
     loss: expected === 0 ? 0 : Math.max(0, 1 - received / expected),
     errorRate: bots === 0 ? 0 : faults / bots,
@@ -150,6 +155,7 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
     regions: rows.sort((a, b) => a.region.localeCompare(b.region)),
     errors: [...errors].map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n),
     disconnects: [...disconnects].map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n),
+    drops: stats.flatMap((s) => s.drops).slice(0, MAX_DROPS * 4),
   };
 }
 

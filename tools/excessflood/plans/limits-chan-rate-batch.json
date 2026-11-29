@@ -1,6 +1,6 @@
 {
  "label": "limits-chan-rate-batch",
- "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "target": "nosplit-dev-limits",
  "via": "binding",
  "bots": 400,
  "botsPerSwarm": 1,

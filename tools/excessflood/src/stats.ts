@@ -21,6 +21,17 @@ export interface Timed<K> {
   readonly h: HistogramWire;
 }
 
+// One unexpected close, for telling per-colo, per-swarm and per-isolate deaths apart (docs/notes/flood.md).
+export interface Drop {
+  readonly at: number;
+  // How long the socket had been open.
+  readonly openMs: number;
+  readonly swarm: number;
+  readonly colo: string;
+  // Random per swarm isolate, so drops from swarms sharing a process line up.
+  readonly isolate: string;
+}
+
 export interface SwarmStats {
   readonly swarm: number;
   // 1 for a swarm; a squad's per-region merge counts the swarms it folded in.
@@ -37,15 +48,20 @@ export interface SwarmStats {
   readonly received: number;
   // JOIN, PART and QUIT lines about other users: the O(members^2) cost of a big channel's churn.
   readonly presence: number;
+  // Bots back in all their channels after a drop. Every drop still counts in disconnects.
+  readonly reconnected: number;
   readonly timings: readonly Timed<Timing>[];
   readonly latency: readonly Timed<string>[];
   readonly sentBy: Counts;
   readonly members: Counts;
   readonly errors: Counts;
   readonly disconnects: Counts;
+  readonly drops: readonly Drop[];
 }
 
 const MAX_REASONS = 40;
+
+export const MAX_DROPS = 500;
 
 function bump(map: Map<string, number>, key: string, by = 1): void {
   map.set(key, (map.get(key) ?? 0) + by);
@@ -58,6 +74,8 @@ export class Recorder {
   sent = 0;
   received = 0;
   presence = 0;
+  reconnected = 0;
+  readonly drops: Drop[] = [];
   readonly timings = new Map<Timing, Histogram>();
   readonly latency = new Map<string, Histogram>();
   readonly sentBy = new Map<string, number>();
@@ -95,6 +113,10 @@ export class Recorder {
     this.tally(this.disconnects, reason);
   }
 
+  drop(event: Drop): void {
+    if (this.drops.length < MAX_DROPS) this.drops.push(event);
+  }
+
   snapshot(head: Pick<SwarmStats, "swarm" | "swarms" | "region" | "colo" | "phase" | "bots">): SwarmStats {
     return {
       ...head,
@@ -104,12 +126,14 @@ export class Recorder {
       sent: this.sent,
       received: this.received,
       presence: this.presence,
+      reconnected: this.reconnected,
       timings: [...this.timings].map(([key, h]) => ({ key, h: toWire(h) })),
       latency: [...this.latency].map(([key, h]) => ({ key, h: toWire(h) })),
       sentBy: [...this.sentBy].map(([key, n]) => ({ key, n })),
       members: [...this.members].map(([key, n]) => ({ key, n })),
       errors: [...this.errors].map(([key, n]) => ({ key, n })),
       disconnects: [...this.disconnects].map(([key, n]) => ({ key, n })),
+      drops: [...this.drops],
     };
   }
 

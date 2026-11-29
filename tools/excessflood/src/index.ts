@@ -7,13 +7,6 @@ export { Squad } from "./squad.ts";
 
 export { Swarm } from "./swarm.ts";
 
-// Optional: the target's LOADTEST_TOKEN, so binding-mode bots can say which region they stand in for.
-declare global {
-  interface Env {
-    readonly LOADTEST_TOKEN?: string;
-  }
-}
-
 const encoder = new TextEncoder();
 
 export default {

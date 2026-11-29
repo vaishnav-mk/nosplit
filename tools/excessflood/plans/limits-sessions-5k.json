@@ -1,4 +1,4 @@
-{ "label": "limits-sessions-5k", "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc", "via": "binding",
+{ "label": "limits-sessions-5k", "target": "nosplit-dev-limits", "via": "binding",
   "bots": 5000, "botsPerSwarm": 25, "regions": ["wnam", "enam", "weur", "eeur", "apac", "oc"],
   "connectConcurrency": 1, "dialEveryMs": 9600,
   "channels": { "smallSize": 10 }, "rate": { "small": 0.0333 },

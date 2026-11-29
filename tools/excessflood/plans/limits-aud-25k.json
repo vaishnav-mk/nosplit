@@ -1,6 +1,6 @@
 {
  "label": "limits-aud-25k",
- "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "target": "nosplit-dev-limits",
  "via": "binding",
  "bots": 25000,
  "botsPerSwarm": 25,

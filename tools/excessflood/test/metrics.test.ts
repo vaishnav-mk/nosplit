@@ -73,6 +73,21 @@ describe("summarize", () => {
     expect(s.elapsedS).toBe(5);
   });
 
+  it("keeps every drop in disconnects but not reconnected ones in the error rate", () => {
+    const a = swarm(0, "enam", (r) => {
+      r.disconnect("close:1006 IAD");
+      r.disconnect("close:1006 IAD");
+      r.reconnected++;
+      r.drop({ at: 1, openMs: 2, swarm: 0, colo: "IAD", isolate: "i" });
+    });
+
+    const s = summarize(head, [a], []);
+    expect(s.disconnects).toEqual([{ key: "close:1006 IAD", n: 2 }]);
+    expect(s.reconnected).toBe(1);
+    expect(s.errorRate).toBeCloseTo(0.5);
+    expect(s.drops).toHaveLength(1);
+  });
+
   it("takes the least advanced phase and counts swarm failures as errors", () => {
     const done = { ...swarm(0, "weur", () => undefined), phase: "done" as const };
     const s = summarize(head, [done], [{ key: "swarm:lost", n: 1 }]);

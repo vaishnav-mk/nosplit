@@ -1,4 +1,4 @@
-{ "label": "dev-ramp-500", "target": "wss://nosplit-dev-core.wishee.workers.dev/irc", "via": "binding",
+{ "label": "dev-ramp-500", "target": "nosplit-dev-limits", "via": "binding",
   "bots": 250, "botsPerSwarm": 56, "connectConcurrency": 6,
   "channels": { "smallSize": 10, "big": 2, "bigEvery": 2 }, "rate": { "small": 0.2, "big": 0.04 },
   "warmupS": 40, "durationS": 60,

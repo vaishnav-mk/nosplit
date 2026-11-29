@@ -1,4 +1,4 @@
-{ "label": "exp-joinstorm-weur-500", "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc", "via": "binding",
+{ "label": "exp-joinstorm-weur-500", "target": "nosplit-dev-limits", "via": "binding",
   "bots": 500, "botsPerSwarm": 25, "regions": ["weur"], "connectConcurrency": 10,
   "channels": { "smallSize": 10, "big": 1, "bigEvery": 1 }, "rate": { "small": 0.02, "big": 0.01 },
   "warmupS": 45, "durationS": 30, "drainS": 10 }

@@ -1,1 +1,1 @@
-{"label": "dev-100-binding", "target": "wss://nosplit-dev-core.wishee.workers.dev/irc", "via": "binding", "bots": 100, "botsPerSwarm": 12, "channels": {"smallSize": 10, "big": 1, "bigEvery": 1}, "rate": {"small": 0.2, "big": 0.05}, "warmupS": 30, "durationS": 30}
+{"label": "dev-100-binding", "target": "nosplit-dev-limits", "via": "binding", "bots": 100, "botsPerSwarm": 12, "channels": {"smallSize": 10, "big": 1, "bigEvery": 1}, "rate": {"small": 0.2, "big": 0.05}, "warmupS": 30, "durationS": 30}

@@ -1,6 +1,6 @@
 {
  "label": "limits-sessions-50k",
- "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "target": "nosplit-dev-limits",
  "via": "binding",
  "bots": 50000,
  "botsPerSwarm": 25,

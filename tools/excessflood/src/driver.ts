@@ -21,6 +21,9 @@ if (planPath === undefined || token === undefined) {
 
 const plan = v.parse(PlanSchema, JSON.parse(readFileSync(planPath, "utf8")));
 
+if (plan.target === "nosplit") console.warn(`\x1b[1;31mWARNING: ${plan.label} load-tests PRODUCTION (target "nosplit"), ${plan.ramp?.max ?? plan.bots} bots.\x1b[0m`);
+else console.log(`target ${plan.target} via ${plan.via}`);
+
 async function call(method: "GET" | "POST", path: string, body?: string): Promise<Summary | null> {
   const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } };
 

@@ -1,0 +1,5 @@
+{ "label": "prod-smoke-20", "target": "nosplit", "via": "binding",
+  "bots": 20, "botsPerSwarm": 5, "regions": ["wnam", "enam", "weur", "apac"],
+  "connectConcurrency": 1, "dialEveryMs": 1000,
+  "channels": { "smallSize": 10 }, "rate": { "small": 0.0333 },
+  "warmupS": 20, "durationS": 60, "drainS": 10 }

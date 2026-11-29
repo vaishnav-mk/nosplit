@@ -2,7 +2,9 @@ import { fold } from "@nosplit/protocol";
 import type { DurableMigrations } from "durability";
 
 import { UserMode } from "../../shared/irc/limits.ts";
+import { decodeJson, Invalid } from "../../shared/decode.ts";
 import type { NickOwner } from "../../wire/frames.ts";
+import { NickOwnerSchema } from "../../wire/queries.ts";
 import type { Lusers, UserCounts } from "../../wire/queries.ts";
 import { matchesWho } from "./match.ts";
 import type { IndexRow } from "./sweep.ts";
@@ -55,16 +57,18 @@ export function clearUser(sql: SqlStorage, folded: string): void {
 
 // Every row with its session's relay, for the sweep.
 export function indexRows(sql: SqlStorage): IndexRow[] {
-  return sql.exec<{ folded: string; sid: string; relay: string }>("SELECT folded, sid, json_extract(owner, '$.relay') AS relay FROM users").toArray();
+  // json_extract is null for an owner without a relay; such a row stays out of the sweep.
+  return sql.exec<{ folded: string; sid: string; relay: string }>("SELECT folded, sid, json_extract(owner, '$.relay') AS relay FROM users WHERE json_type(owner, '$.relay') = 'text'").toArray();
 }
 
 export function whoUsers(sql: SqlStorage, mask: string): NickOwner[] {
   const bySid = new Map<string, NickOwner>();
 
-  for (const row of sql.exec<{ owner: string }>("SELECT owner FROM users WHERE registered = 1")) {
-    const owner: NickOwner = JSON.parse(row.owner);
+  for (const row of sql.exec<{ folded: string; owner: string }>("SELECT folded, owner FROM users WHERE registered = 1")) {
+    // A row other code wrote that fails its schema is skipped, never deleted.
+    const owner = decodeJson(NickOwnerSchema, row.owner, Invalid.Row, { nick: row.folded });
 
-    if (matchesWho(mask, owner.user)) bySid.set(owner.sid, owner);
+    if (owner !== null && matchesWho(mask, owner.user)) bySid.set(owner.sid, owner);
 
     if (bySid.size >= WHO_LIMIT) break;
   }

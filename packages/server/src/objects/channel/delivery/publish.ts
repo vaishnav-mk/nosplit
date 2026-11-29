@@ -1,9 +1,9 @@
 import { ChannelMode } from "../../../shared/irc/limits.ts";
 import { log } from "../../../shared/log.ts";
 import { redial } from "../../../shared/net/version.ts";
-import type { Topic } from "../../../wire/events.ts";
+import { TopicSchema } from "../../../wire/events.ts";
 import type { Directory } from "../../directory/directory.ts";
-import { Setting, type ChannelStore } from "../store/store.ts";
+import { jsonSetting, Setting, type ChannelStore } from "../store/store.ts";
 
 // LIST shows +s and +p channels to members only.
 const SECRET_MODES = [ChannelMode.Secret, ChannelMode.Private];
@@ -13,8 +13,7 @@ const SECRET_MODES = [ChannelMode.Secret, ChannelMode.Private];
 export async function publishListing(directory: DurableObjectStub<Directory>, store: ChannelStore, folded: string): Promise<void> {
   const name = store.setting(Setting.Name) ?? folded;
   const users = store.count();
-  const raw = store.setting(Setting.Topic);
-  const topic: Topic | null = raw === null ? null : JSON.parse(raw);
+  const topic = jsonSetting(store, Setting.Topic, TopicSchema);
   const modes = store.setting(Setting.Modes) ?? "";
 
   // Relays answer NAMES, TOPIC, MODE and messages for names Directory doesn't list without asking the channel, so a

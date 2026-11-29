@@ -1,7 +1,8 @@
 import { fold } from "@nosplit/protocol";
 import { migrate, type DurableMigrations } from "durability";
 
-import type { NetworkEvent, Sequenced, User } from "../../../wire/events.ts";
+import { decodeJson, Invalid } from "../../../shared/decode.ts";
+import { NetworkEventSchema, UserSchema, type NetworkEvent, type Sequenced } from "../../../wire/events.ts";
 import type { ChannelStore, HistoryRange, SettingKey, StoredMember } from "./store.ts";
 
 const HISTORY_KEEP = 1000;
@@ -41,10 +42,19 @@ type MemberRow = {
 
 const MEMBER_COLUMNS = "sid, relay, user, modes, joined_at, detached_at";
 
-function toMember(row: MemberRow): StoredMember {
-  const user: User = JSON.parse(row.user);
+type HistoryRow = { seq: number; event: string };
 
-  return { sid: row.sid, relay: row.relay, user, modes: row.modes, joinedAt: row.joined_at, detachedAt: row.detached_at };
+// Rows other code wrote that fail their schema read as absent: logged and skipped, never deleted.
+function toMember(row: MemberRow): StoredMember | null {
+  const user = decodeJson(UserSchema, row.user, Invalid.Row, { sid: row.sid });
+
+  return user === null ? null : { sid: row.sid, relay: row.relay, user, modes: row.modes, joinedAt: row.joined_at, detachedAt: row.detached_at };
+}
+
+function toSequenced(row: HistoryRow): Sequenced[] {
+  const event = decodeJson(NetworkEventSchema, row.event, Invalid.Row, { seq: row.seq });
+
+  return event === null ? [] : [{ seq: row.seq, event }];
 }
 
 export class SqlStore implements ChannelStore {
@@ -73,7 +83,7 @@ export class SqlStore implements ChannelStore {
   }
 
   members(): readonly StoredMember[] {
-    return this.#sql.exec<MemberRow>(`SELECT ${MEMBER_COLUMNS} FROM members ORDER BY joined_at`).toArray().map(toMember);
+    return this.#sql.exec<MemberRow>(`SELECT ${MEMBER_COLUMNS} FROM members ORDER BY joined_at`).toArray().flatMap((row) => toMember(row) ?? []);
   }
 
   count(): number {
@@ -139,13 +149,7 @@ export class SqlStore implements ChannelStore {
   }
 
   since(seq: number, limit: number): readonly Sequenced[] {
-    const rows = this.#sql.exec<{ seq: number; event: string }>("SELECT seq, event FROM history WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit);
-
-    return rows.toArray().map((row) => {
-      const event: NetworkEvent = JSON.parse(row.event);
-
-      return { seq: row.seq, event };
-    });
+    return this.#sql.exec<HistoryRow>("SELECT seq, event FROM history WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit).toArray().flatMap(toSequenced);
   }
 
   seq(): number {
@@ -154,7 +158,7 @@ export class SqlStore implements ChannelStore {
 
   messages({ after, before, limit, newest }: HistoryRange): readonly Sequenced[] {
     const rows = this.#sql
-      .exec<{ seq: number; event: string }>(
+      .exec<HistoryRow>(
         `SELECT seq, event FROM history WHERE seq > ? AND seq < ? AND json_extract(event, '$.kind') = 'message'
            AND json_extract(event, '$.to') IS NULL ORDER BY seq ${newest ? "DESC" : "ASC"} LIMIT ?`,
         after,
@@ -163,7 +167,7 @@ export class SqlStore implements ChannelStore {
       )
       .toArray();
 
-    const items = rows.map((row): Sequenced => ({ seq: row.seq, event: JSON.parse(row.event) }));
+    const items = rows.flatMap(toSequenced);
 
     return newest ? items.reverse() : items;
   }

@@ -1,9 +1,11 @@
 import { match } from "ts-pattern";
+import * as v from "valibot";
 
-import { log } from "../../shared/log.ts";
+import { decodeJson, Invalid, summary, valid } from "../../shared/decode.ts";
+import { log, type LogFields } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
 import { REQUEST_TIMEOUT_MS } from "../../shared/net/version.ts";
-import { FrameType, type RelayFrame, type ReplyOf, type RequestKind, type RequestOf } from "../../wire/frames.ts";
+import { FrameLabelSchema, FrameType, RelayFrameSchema, REPLIES, type RelayFrame, type ReplyOf, type RequestKind, type RequestOf } from "../../wire/frames.ts";
 
 export type EventFrame = Extract<RelayFrame, { t: typeof FrameType.Event }>;
 
@@ -20,8 +22,10 @@ export interface LinkEvents {
 
 export type Connector = (events: LinkEvents) => Promise<Link>;
 
+type ReplyFrame = Extract<RelayFrame, { t: typeof FrameType.Reply }>;
+
 interface Pending {
-  resolve(body: ReplyOf<RequestKind>): void;
+  resolve(frame: ReplyFrame): void;
   reject(error: Error): void;
 }
 
@@ -32,7 +36,6 @@ export interface LinkLabel {
   readonly dial: number;
 }
 
-const decoder = new TextDecoder();
 
 export class RequestTimeout extends Error {}
 
@@ -44,28 +47,29 @@ export class SocketLink implements Link {
   readonly #pending = new Map<number, Pending>();
   // Round trip of the first request of each kind (the registration and first-join path) and the slowest, logged at close.
   readonly #firsts = new Map<string, number>();
+  readonly #fields: LogFields;
   #id = 0;
 
   constructor(ws: RelaySocket, events: LinkEvents, label: LinkLabel) {
     this.#ws = ws;
+    this.#fields = { sid: label.sid, relay: label.relay };
     ws.accept();
     ws.addEventListener("message", (message) => {
-      const frame: RelayFrame = JSON.parse(message.data instanceof ArrayBuffer ? decoder.decode(message.data) : message.data);
+      const fields = this.#fields;
+      const frame = decodeJson(FrameLabelSchema, message.data, Invalid.Frame, fields);
 
-      if (frame.t === FrameType.Event) {
-        events.event(frame);
+      // An event this code can't read (a kind from a newer relay) is dropped; a reply fails its request now.
+      if (frame === null || !valid(RelayFrameSchema, frame, Invalid.Frame, fields)) {
+        if (frame?.id !== undefined) this.#settle(frame.id, (pending) => pending.reject(new Error("unreadable reply from the relay")));
 
         return;
       }
 
-      const pending = this.#pending.get(frame.id);
-
-      this.#pending.delete(frame.id);
-
       // A reply after its timeout finds nothing pending.
-      match(frame)
-        .with({ t: FrameType.Fail }, ({ error }) => pending?.reject(new Error(error)))
-        .with({ t: FrameType.Reply }, ({ body }) => pending?.resolve(body))
+      match<RelayFrame, void>(frame)
+        .with({ t: FrameType.Event }, (event) => events.event(event))
+        .with({ t: FrameType.Fail }, ({ id, error }) => this.#settle(id, (pending) => pending.reject(new Error(error))))
+        .with({ t: FrameType.Reply }, (reply) => this.#settle(reply.id, (pending) => pending.resolve(reply)))
         .exhaustive();
     });
     ws.addEventListener("close", (event) => {
@@ -92,8 +96,10 @@ export class SocketLink implements Link {
         reject(new RequestTimeout(`relay request ${kind} timed out`));
       }, REQUEST_TIMEOUT_MS);
 
-      const answered = (reply: ReplyOf<RequestKind>): void => {
+      const answered = ({ body }: ReplyFrame): void => {
         const ms = Date.now() - started;
+        // The session only reads replies, so valibot's copy is enough here.
+        const reply = v.safeParse(REPLIES[kind], body);
 
         clearTimeout(timer);
 
@@ -101,8 +107,10 @@ export class SocketLink implements Link {
 
         this.#firsts.set(`${kind}_max`, Math.max(ms, this.#firsts.get(`${kind}_max`) ?? 0));
 
-        // SAFETY: the relay answers request `id` with the reply type of that request's kind.
-        resolve(reply as ReplyOf<K>);
+        if (reply.success) return resolve(reply.output);
+
+        log(Invalid.Frame, { ...this.#fields, kind, issues: summary(reply.issues) });
+        reject(new Error(`unreadable ${kind} reply from the relay`));
       };
 
       const failed = (error: Error): void => {
@@ -117,5 +125,13 @@ export class SocketLink implements Link {
 
   close(): void {
     closeQuietly(this.#ws, CloseCode.Normal, "session closed");
+  }
+
+  #settle(id: number, settle: (pending: Pending) => void): void {
+    const pending = this.#pending.get(id);
+
+    this.#pending.delete(id);
+
+    if (pending !== undefined) settle(pending);
   }
 }

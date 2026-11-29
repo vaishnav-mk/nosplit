@@ -5,7 +5,7 @@ import { log } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
 import { restartIfOutdated } from "../../shared/net/version.ts";
 import type { NetworkEvent } from "../../wire/events.ts";
-import { BATCH_HEADER, FrameType, WIRE_HEADER, WIRE_VERSION, type RelayFrame, type SessionFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, FrameType, WIRE_HEADER, WIRE_VERSION, type RelayFrame } from "../../wire/frames.ts";
 import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
@@ -17,9 +17,9 @@ import { quitSession, type Attachment, type RelayCore } from "./handlers/handler
 import { profileOf } from "./handlers/queries.ts";
 import { NetworkReads } from "./sessions/cached.ts";
 import { LoadReports } from "./sessions/load.ts";
+import { attachmentOf } from "./sessions/attachment.ts";
 import { Routes, stillHolds } from "./sessions/routes.ts";
 
-const decoder = new TextDecoder();
 
 // A session's proxy to the network: sessions dial in (hibernatable), channels are dialled out.
 export class Relay extends DurableObject<Env> implements RelayCore {
@@ -70,14 +70,13 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   }
 
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const frame: SessionFrame = JSON.parse(data instanceof ArrayBuffer ? decoder.decode(data) : data);
-    const attachment: Attachment = ws.deserializeAttachment();
+    const reply = await answer(this, this.ctx.getTags(ws)[0] ?? "", data);
 
-    ws.send(JSON.stringify(await answer(this, attachment.sid, frame)));
+    if (reply !== null) ws.send(JSON.stringify(reply));
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
-    const attachment: Attachment = ws.deserializeAttachment();
+    const attachment = this.#attachmentOf(ws);
 
     closeQuietly(ws, code);
 
@@ -93,7 +92,11 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   attachment(sid: string): Attachment | null {
     const ws = this.ctx.getWebSockets(sid)[0];
 
-    return ws === undefined ? null : ws.deserializeAttachment();
+    return ws === undefined ? null : attachmentOf(sid, ws);
+  }
+
+  #attachmentOf(ws: WebSocket): Attachment {
+    return attachmentOf(this.ctx.getTags(ws)[0] ?? "", ws);
   }
 
   save(attachment: Attachment): void {
@@ -175,6 +178,6 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   }
 
   debug(): Promise<RelayDebug> {
-    return relayDebug({ name: this.name, sockets: this.ctx.getWebSockets(), links: this.links, version: this.env.VERSION, started: this.#started });
+    return relayDebug({ name: this.name, sessions: this.ctx.getWebSockets().map((ws) => this.#attachmentOf(ws)), links: this.links, version: this.env.VERSION, started: this.#started });
   }
 }

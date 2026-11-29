@@ -6,20 +6,19 @@ import { log } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
 import { Latest } from "../../shared/net/latest.ts";
 import { restartIfOutdated } from "../../shared/net/version.ts";
-import type { ChannelView, Topic } from "../../wire/events.ts";
+import { TopicSchema, type ChannelView } from "../../wire/events.ts";
 import { BATCH_HEADER, FrameType, WIRE_HEADER, WIRE_VERSION, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
 import { OpKind } from "../../wire/ops.ts";
 import { Fanout } from "./delivery/fanout.ts";
 import { Outbox } from "./delivery/outbox.ts";
 import { publishListing } from "./delivery/publish.ts";
 import { planSweep } from "./delivery/sweep.ts";
-import { applyOrFail, failedReply } from "./ops/failed.ts";
+import { applyOrFail, failedReply, readLinkFrame } from "./ops/failed.ts";
 import { applyOp } from "./ops/index.ts";
 import type { OpContext } from "./ops/types.ts";
 import { SqlStore } from "./store/sql-store.ts";
-import { Setting } from "./store/store.ts";
+import { jsonSetting, Setting } from "./store/store.ts";
 
-const decoder = new TextDecoder();
 
 export interface ChannelDebug {
   readonly view: ChannelView;
@@ -82,7 +81,11 @@ export class Channel extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const frame: LinkFrame = JSON.parse(data instanceof ArrayBuffer ? decoder.decode(data) : data);
+    const read = readLinkFrame(data, this.#folded);
+
+    if (!read.ok) return read.answer === null ? undefined : ws.send(JSON.stringify(read.answer));
+
+    const { frame } = read;
 
     try {
       await this.#onOp(defined(this.ctx.getTags(ws)[0], "a relay link without its relay tag"), frame);
@@ -125,9 +128,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   view(): ChannelView {
-    const raw = this.#store.setting(Setting.Topic);
-    const topic: Topic | null = raw === null ? null : JSON.parse(raw);
-
+    const topic = jsonSetting(this.#store, Setting.Topic, TopicSchema);
     const modes = this.#store.setting(Setting.Modes) ?? "";
 
     return { name: this.#store.setting(Setting.Name) ?? this.#folded, seq: this.#store.seq(), topic, members: this.#store.members(), modes };

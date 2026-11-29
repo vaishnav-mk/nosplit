@@ -1,11 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
+import * as v from "valibot";
 
+import { Invalid, valid } from "../../shared/decode.ts";
 import { log } from "../../shared/log.ts";
 import { Latest } from "../../shared/net/latest.ts";
 import { redial } from "../../shared/net/version.ts";
 import { within } from "../../shared/net/within.ts";
-import type { NickOwner } from "../../wire/frames.ts";
-import type { WhowasEntry } from "../../wire/queries.ts";
+import { NickOwnerSchema, WhowasEntrySchema, type NickOwner, type WhowasEntry } from "../../wire/queries.ts";
 import { userShard } from "../directory/shards.ts";
 import { Watchers } from "./monitor.ts";
 
@@ -34,12 +35,17 @@ export class Nick extends DurableObject<Env> {
     return this.ctx.id.name ?? "";
   }
 
+  // Stored by this or older code. One that fails its schema reads as absent, logged; the next write replaces it.
   owner(): NickOwner | null {
-    return this.ctx.storage.kv.get<NickOwner>(OWNER) ?? null;
+    const stored = this.ctx.storage.kv.get(OWNER);
+
+    return stored !== undefined && valid(NickOwnerSchema, stored, Invalid.Row, { nick: this.#name }) ? stored : null;
   }
 
   whowas(): readonly WhowasEntry[] {
-    return this.ctx.storage.kv.get<WhowasEntry[]>(WHOWAS) ?? [];
+    const stored = this.ctx.storage.kv.get(WHOWAS);
+
+    return stored !== undefined && valid(v.array(WhowasEntrySchema), stored, Invalid.Row, { nick: this.#name }) ? stored : [];
   }
 
   async claim(claimant: NickOwner): Promise<boolean> {

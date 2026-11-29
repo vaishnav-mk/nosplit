@@ -1,7 +1,9 @@
 import { fold } from "@nosplit/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { migrate, type DurableMigrations } from "durability";
+import * as v from "valibot";
 
+import { Invalid, valid } from "../../shared/decode.ts";
 import type { ListEntry, NickOwner } from "../../wire/frames.ts";
 import type { Lusers, LusersSummary, UserCounts } from "../../wire/queries.ts";
 import { sweep, SWEEP_MS } from "./sweep.ts";
@@ -94,13 +96,14 @@ export class Directory extends DurableObject<Env> {
   // User shards sweep out ghosts: users whose relay lost their session without a quit (sweep.ts).
   override async alarm(): Promise<void> {
     const { sql, kv } = this.ctx.storage;
+    const suspects = kv.get(SUSPECTS);
 
     const rows = await sweep({
       rows: () => indexRows(sql),
       absent: (relay, sids) => this.env.RELAY.getByName(relay).absent(sids),
       expire: (row) => this.env.NICK.getByName(row.folded).expire(row.sid),
       drop: (row) => dropUser(sql, row.folded, row.sid),
-      suspects: kv.get<string[]>(SUSPECTS) ?? [],
+      suspects: suspects !== undefined && valid(v.array(v.string()), suspects, Invalid.Row, { key: SUSPECTS }) ? suspects : [],
       remember: (suspects) => kv.put(SUSPECTS, suspects),
     });
 

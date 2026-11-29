@@ -1,6 +1,11 @@
+import * as v from "valibot";
+
 import { WIRE_VERSION } from "../../wire/frames.ts";
 import { log } from "../log.ts";
 import { CloseCode, closeQuietly } from "./close.ts";
+
+// X-Nosplit-Wire from a peer: a plain integer, anything else counts as 0.
+const WireVersionSchema = v.pipe(v.string(), v.digits(), v.transform(Number));
 
 // A restart that came back on the same old code (rollout still spreading) waits this long before trying again.
 export const RESTART_COOLDOWN_MS = 10 * 60_000;
@@ -12,7 +17,8 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 // Only a strictly higher wire version than our own counts, and never twice within the cooldown. Code deploys keep
 // objects running (deferred code updates); only a wire change they can't speak restarts them.
 export function shouldRestart(own: number, peer: string | null, restartedAt: number | null, now: number): boolean {
-  const theirs = /^\d+$/.test(peer ?? "") ? Number(peer) : 0;
+  const parsed = v.safeParse(WireVersionSchema, peer);
+  const theirs = parsed.success ? parsed.output : 0;
 
   if (theirs <= own) return false;
 
@@ -21,7 +27,8 @@ export function shouldRestart(own: number, peer: string | null, restartedAt: num
 
 // Closes the object's accepted sockets and aborts it when `peer` speaks a newer wire version. The abort throws.
 export function restartIfOutdated(ctx: DurableObjectState, peer: string | null, object: string): void {
-  const restartedAt = ctx.storage.kv.get<number>(RESTARTED_AT) ?? null;
+  const stored = ctx.storage.kv.get(RESTARTED_AT);
+  const restartedAt = v.is(v.number(), stored) ? stored : null;
 
   if (!shouldRestart(WIRE_VERSION, peer, restartedAt, Date.now())) return;
 

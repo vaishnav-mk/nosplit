@@ -2,7 +2,7 @@ import { isolateColo } from "../../shared/topology/regions.ts";
 import type { ChannelView } from "../../wire/events.ts";
 import { WIRE_VERSION } from "../../wire/frames.ts";
 import type { ChannelLinks } from "./channels/links.ts";
-import type { Attachment } from "./handlers/handlers.ts";
+import type { Attachment } from "./sessions/attachment.ts";
 
 export interface RelayDebug {
   readonly name: string;
@@ -20,7 +20,7 @@ export interface RelayDebug {
 
 export interface RelayState {
   readonly name: string;
-  readonly sockets: readonly WebSocket[];
+  readonly sessions: readonly Attachment[];
   readonly links: ChannelLinks;
   readonly version: WorkerVersionMetadata;
   readonly started: number;
@@ -28,7 +28,7 @@ export interface RelayState {
 
 // GET /api/debug/relay/<name>.
 export async function relayDebug(state: RelayState): Promise<RelayDebug> {
-  const sessions: Attachment[] = state.sockets.map((ws) => ws.deserializeAttachment());
+  const { sessions } = state;
   const channels = sessions.flatMap((session) => state.links.channelsOf(session.sid));
   const views = [...new Set(channels)].flatMap((name) => state.links.replica(name)?.view() ?? []);
 

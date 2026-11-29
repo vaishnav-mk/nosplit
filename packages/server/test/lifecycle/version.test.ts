@@ -7,7 +7,6 @@ import { answer } from "../../src/objects/relay/handlers/answer.ts";
 import type { RelayCore } from "../../src/objects/relay/handlers/handlers.ts";
 import { RESTART_COOLDOWN_MS, REQUEST_TIMEOUT_MS, shouldRestart } from "../../src/shared/net/version.ts";
 import { MemoryTransport } from "../../src/transport/memory.ts";
-import type { SessionFrame } from "../../src/wire/frames.ts";
 import { SERVER, settle } from "../support/network.ts";
 
 // A relay socket that swallows every request: a relay on old code that never answers.
@@ -31,7 +30,7 @@ class OlderRelaySocket extends EventTarget<WebSocketEventMap> {
   accept(): void {}
 
   send(data: string): void {
-    const frame: SessionFrame = { ...JSON.parse(data), kind: "future" };
+    const frame = JSON.stringify({ ...JSON.parse(data), kind: "future" });
 
     void answer(this.#core, "sid1", frame).then((reply) => this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(reply) })));
   }
@@ -64,9 +63,9 @@ describe("a request kind the relay doesn't know", () => {
     // SAFETY: as above, the unknown kind never reaches a handler.
     const core = { name: "relay:old" } as RelayCore;
     // A kind from a newer session, as it arrives in JSON.
-    const frame: SessionFrame = JSON.parse('{"t":"req","id":7,"kind":"future","body":{}}');
+    const frame = '{"t":"req","id":7,"kind":"future","body":{}}';
 
-    expect(await answer(core, "sid1", frame)).toEqual({ t: "fail", id: 7, error: "InvariantError: unknown request kind future" });
+    expect(await answer(core, "sid1", frame)).toEqual({ t: "fail", id: 7, error: "Error: unreadable future request" });
   });
 
   it("reaches the client as 263", async () => {

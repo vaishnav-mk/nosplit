@@ -8,21 +8,14 @@ import type { Directory } from "../../directory/directory.ts";
 import type { Nick } from "../../nick/nick.ts";
 import type { ChannelLinks } from "../channels/links.ts";
 import type { Relay } from "../relay.ts";
+import type { Attachment } from "../sessions/attachment.ts";
 import type { Routes } from "../sessions/routes.ts";
 import { ACCOUNT_HANDLERS } from "./accounts.ts";
 import * as ircv3 from "./ircv3.ts";
 import { missingChannel, republish } from "./presence.ts";
 import * as queries from "./queries.ts";
 
-export interface Attachment {
-  readonly sid: string;
-  readonly nick: string | null;
-  // queries: away message (RPL_AWAY on DMs), registration, signon and last message (WHOIS 317).
-  readonly away?: string | undefined;
-  readonly registered?: boolean | undefined;
-  readonly signon?: number | undefined;
-  readonly active?: number | undefined;
-}
+export type { Attachment } from "../sessions/attachment.ts";
 
 // What request handlers need from the Relay object. The object implements it over env and ctx.
 export interface RelayCore {

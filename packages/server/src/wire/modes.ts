@@ -1,63 +1,61 @@
 import type { ModeChange } from "@nosplit/protocol";
+import * as v from "valibot";
 
-import type { EventBase, EventKind, Member } from "./events.ts";
-import type { OpKind } from "./ops.ts";
+import { EVENT_BASE, EventKind, list, MemberSchema, OpKind } from "./base.ts";
 
 // Channel modes, KICK and INVITE: ops, events and the extra numerics an accepted op can answer with.
 
+const ModeChangeSchema = v.object({ add: v.boolean(), mode: v.string(), arg: v.nullable(v.string()) }) satisfies v.GenericSchema<ModeChange>;
+
 // No changes is a 324/329 query; a list mode change with a null arg lists that list.
-export interface ModeOp {
-  readonly kind: typeof OpKind.Mode;
-  readonly changes: readonly ModeChange[];
-}
+export const ModeOpSchema = v.object({ kind: v.literal(OpKind.Mode), changes: list(ModeChangeSchema) });
 
-export interface KickOp {
-  readonly kind: typeof OpKind.Kick;
-  readonly nick: string;
-  readonly reason: string;
-}
+export type ModeOp = v.InferOutput<typeof ModeOpSchema>;
 
-export interface InviteOp {
-  readonly kind: typeof OpKind.Invite;
+export const KickOpSchema = v.object({ kind: v.literal(OpKind.Kick), nick: v.string(), reason: v.string() });
+
+export type KickOp = v.InferOutput<typeof KickOpSchema>;
+
+export const InviteOpSchema = v.object({
+  kind: v.literal(OpKind.Invite),
   // The invitee's current nick and sid, from its Nick object.
-  readonly nick: string;
-  readonly target: string;
-}
+  nick: v.string(),
+  target: v.string(),
+});
+
+export type InviteOp = v.InferOutput<typeof InviteOpSchema>;
 
 // Changes as applied, in order. members: everyone whose prefix modes changed, as they are now.
-export interface ModeEvent extends EventBase {
-  readonly kind: typeof EventKind.Mode;
-  readonly channel: string;
-  readonly changes: readonly ModeChange[];
-  readonly members: readonly Member[];
-}
+export const ModeEventSchema = v.object({ ...EVENT_BASE, kind: v.literal(EventKind.Mode), channel: v.string(), changes: list(ModeChangeSchema), members: list(MemberSchema) });
 
-export interface KickEvent extends EventBase {
-  readonly kind: typeof EventKind.Kick;
-  readonly channel: string;
-  readonly nick: string;
+export type ModeEvent = v.InferOutput<typeof ModeEventSchema>;
+
+export const KickEventSchema = v.object({
+  ...EVENT_BASE,
+  kind: v.literal(EventKind.Kick),
+  channel: v.string(),
+  nick: v.string(),
   // The kicked member's sid.
-  readonly target: string;
-  readonly reason: string;
-}
+  target: v.string(),
+  reason: v.string(),
+});
+
+export type KickEvent = v.InferOutput<typeof KickEventSchema>;
 
 // Shown to the invitee (target) and, with invite-notify, to the sids in `to` (the channel's other ops).
-export interface InviteEvent extends EventBase {
-  readonly kind: typeof EventKind.Invite;
-  readonly channel: string;
-  readonly nick: string;
-  readonly target: string;
-  readonly to: readonly string[];
-}
+export const InviteEventSchema = v.object({ ...EVENT_BASE, kind: v.literal(EventKind.Invite), channel: v.string(), nick: v.string(), target: v.string(), to: list(v.string()) });
 
-export interface OpNumeric {
-  readonly numeric: string;
+export type InviteEvent = v.InferOutput<typeof InviteEventSchema>;
+
+export const OpNumericSchema = v.object({
+  numeric: v.string(),
   // Without the leading client nick.
-  readonly params: readonly string[];
-}
+  params: list(v.string()),
+});
+
+export type OpNumeric = v.InferOutput<typeof OpNumericSchema>;
 
 // Session -> relay: hand an INVITE to the invitee's relay (from its Nick object's owner record).
-export interface InviteDelivery {
-  readonly relay: string;
-  readonly event: InviteEvent;
-}
+export const InviteDeliverySchema = v.object({ relay: v.string(), event: InviteEventSchema });
+
+export type InviteDelivery = v.InferOutput<typeof InviteDeliverySchema>;

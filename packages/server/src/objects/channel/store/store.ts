@@ -1,3 +1,6 @@
+import type * as v from "valibot";
+
+import { decodeJson, Invalid } from "../../../shared/decode.ts";
 import type { Member, NetworkEvent, Sequenced } from "../../../wire/events.ts";
 
 // Exclusive seq bounds for a chathistory read; newest picks the last `limit` matches instead of the first.
@@ -44,4 +47,11 @@ export interface ChannelStore {
   seqOf(msgid: string): number | null;
   // The last seq at or before a time in ms, 0 if none.
   seqAt(at: number): number;
+}
+
+// A JSON setting, or null when unset or unreadable (written by other code): logged and left for the next write.
+export function jsonSetting<S extends v.GenericSchema>(store: ChannelStore, key: SettingKey, schema: S): v.InferInput<S> | null {
+  const raw = store.setting(key);
+
+  return raw === null ? null : decodeJson(schema, raw, Invalid.Row, { setting: key });
 }

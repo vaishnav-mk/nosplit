@@ -1,3 +1,6 @@
+import * as v from "valibot";
+
+import { Invalid, valid } from "../../shared/decode.ts";
 import { log } from "../../shared/log.ts";
 import { redial } from "../../shared/net/version.ts";
 import { EventKind, type User } from "../../wire/events.ts";
@@ -36,8 +39,8 @@ export class Watchers {
     const { storage, relays, nick } = this.#host;
     const byRelay = new Map<string, string[]>();
 
-    for (const [key, relay] of storage.kv.list<string>({ prefix: PREFIX })) {
-      byRelay.set(relay, [...(byRelay.get(relay) ?? []), key.slice(PREFIX.length)]);
+    for (const [key, relay] of storage.kv.list({ prefix: PREFIX })) {
+      if (valid(v.string(), relay, Invalid.Row, { nick, key })) byRelay.set(relay, [...(byRelay.get(relay) ?? []), key.slice(PREFIX.length)]);
     }
 
     const event: MonitorEvent = { kind: EventKind.Monitor, id: crypto.randomUUID(), at: Date.now(), sid, from: user, online };

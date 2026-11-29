@@ -1,21 +1,24 @@
 import { fold, formatSource, matchMask } from "@nosplit/protocol";
+import * as v from "valibot";
 
 import { ChannelMode } from "../../../shared/irc/limits.ts";
 import type { User } from "../../../wire/events.ts";
-import { Setting, type ChannelStore } from "../store/store.ts";
+import { jsonSetting, Setting, type ChannelStore } from "../store/store.ts";
 
 // The b, e and I lists live in settings as JSON, so they go when the channel empties, like other modes.
-export interface MaskEntry {
-  readonly mask: string;
-  readonly by: string;
-  // Unix seconds.
-  readonly at: number;
-}
+const MaskListSchema = v.array(
+  v.object({
+    mask: v.string(),
+    by: v.string(),
+    // Unix seconds.
+    at: v.number(),
+  }),
+);
+
+export type MaskEntry = v.InferOutput<typeof MaskListSchema>[number];
 
 export function readList(store: ChannelStore, mode: string): readonly MaskEntry[] {
-  const raw = store.setting(`list:${mode}`);
-
-  return raw === null ? [] : JSON.parse(raw);
+  return jsonSetting(store, `list:${mode}`, MaskListSchema) ?? [];
 }
 
 export function writeList(store: ChannelStore, mode: string, entries: readonly MaskEntry[]): void {
@@ -39,9 +42,7 @@ export function banned(store: ChannelStore, user: User): boolean {
 
 // Invites are sids, consumed by the next join; they bypass +i, +l and bans but not +k.
 export function invites(store: ChannelStore): readonly string[] {
-  const raw = store.setting(Setting.Invites);
-
-  return raw === null ? [] : JSON.parse(raw);
+  return jsonSetting(store, Setting.Invites, v.array(v.string())) ?? [];
 }
 
 export function setInvites(store: ChannelStore, sids: readonly string[]): void {

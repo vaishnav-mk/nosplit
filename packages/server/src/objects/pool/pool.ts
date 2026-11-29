@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { DurabilityScheduler } from "durability";
 import { DurabilityTopology, type TopologySnapshot } from "durability/experimental";
+import * as v from "valibot";
 
+import { Invalid, valid } from "../../shared/decode.ts";
 import { log } from "../../shared/log.ts";
 import { REGIONS, type Region } from "../../shared/topology/regions.ts";
 import { MemberState, relayGroup, topologyKey } from "../../shared/topology/topology.ts";
@@ -10,11 +12,9 @@ import { planRelays } from "./scale.ts";
 // A relay's report older than this no longer counts towards users.
 const STALE_MS = 120_000;
 
-export interface RelayLoad {
-  readonly relay: string;
-  readonly sessions: number;
-  readonly at: number;
-}
+const RelayLoadSchema = v.object({ relay: v.string(), sessions: v.number(), at: v.number() });
+
+export type RelayLoad = v.InferOutput<typeof RelayLoadSchema>;
 
 export interface PoolStats {
   readonly users: number;
@@ -32,8 +32,9 @@ export class Pool extends DurableObject<Env> {
     },
   });
 
+  // A report other code stored that fails its schema is skipped, logged; the relay's next report replaces it.
   #loads(): readonly RelayLoad[] {
-    return [...this.ctx.storage.kv.list<RelayLoad>({ prefix: "load:" })].map(([, load]) => load);
+    return [...this.ctx.storage.kv.list({ prefix: "load:" })].flatMap(([key, load]) => (valid(RelayLoadSchema, load, Invalid.Row, { key }) ? [load] : []));
   }
 
   async report(relay: string, sessions: number): Promise<void> {

@@ -1,16 +1,17 @@
 import { fold } from "@nosplit/protocol";
 import { match } from "ts-pattern";
 
-import { log } from "../../../shared/log.ts";
+import { log, type LogFields } from "../../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../../shared/net/close.ts";
 import { redial, REQUEST_TIMEOUT_MS } from "../../../shared/net/version.ts";
-import { FrameType, type ChannelFrame, type LinkFrame, type RelayFrame } from "../../../wire/frames.ts";
+import { decodeJson, Invalid } from "../../../shared/decode.ts";
+import { FrameLabelSchema, FrameType, type FrameLabel, type LinkFrame, type RelayFrame } from "../../../wire/frames.ts";
 import { OpKind, type ChannelOp, type OpReply } from "../../../wire/ops.ts";
+import { readChannelFrame } from "./frames.ts";
 import { relink, sweepOrphans } from "./relink.ts";
 import { Replica } from "./replica.ts";
 
 const RELINK_DELAY_MS = 1000;
-const decoder = new TextDecoder();
 
 export type LinkSocket = Pick<WebSocket, "accept" | "send" | "close" | "addEventListener">;
 
@@ -76,13 +77,11 @@ export class ChannelLinks {
 
     const reply = await new Promise<OpReply>((resolve, reject) => {
       // A channel on old code throws on an op kind it doesn't know and never replies.
-      const timer = setTimeout(() => {
-        link.pending.delete(frame.id);
-        reject(new Error(`channel ${channel} op ${op.kind} timed out`));
-      }, REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => link.pending.get(frame.id)?.reject(new Error(`channel ${channel} op ${op.kind} timed out`)), REQUEST_TIMEOUT_MS);
 
       const settled = <T>(settle: (value: T) => void) => (value: T): void => {
         clearTimeout(timer);
+        link.pending.delete(frame.id);
         settle(value);
       };
 
@@ -120,16 +119,17 @@ export class ChannelLinks {
     const ws = await redial(() => this.#host.open(folded));
 
     ws.addEventListener("message", (message) => {
-      const frame: ChannelFrame = JSON.parse(message.data instanceof ArrayBuffer ? decoder.decode(message.data) : message.data);
+      const fields = { relay: this.#host.name, channel: folded };
+      const frame = decodeJson(FrameLabelSchema, message.data, Invalid.Frame, fields);
       const link = this.#links.get(folded);
 
-      if (link === undefined) return;
+      if (link === undefined || frame === null) return;
 
       try {
-        this.#onFrame(link, frame);
+        this.#onFrame(link, frame, fields);
       } catch (error) {
-        // An event kind this code can't apply (a newer channel) or a broken invariant: logged, the link stays up.
-        log("link_frame_failed", { relay: this.#host.name, channel: folded, frame: frame.t, error: String(error) });
+        // A broken invariant: logged, the link stays up.
+        log("link_frame_failed", { ...fields, frame: frame.t, error: String(error) });
       }
 
       // After the op's continuation (attach adopts its member there): an idle link keeps this relay awake for nothing.
@@ -149,18 +149,24 @@ export class ChannelLinks {
     return ws;
   }
 
-  #onFrame(link: ChannelLink, frame: ChannelFrame): void {
+  // A frame this code can't read is dropped; a reply fails its op now rather than at the timeout.
+  #onFrame(link: ChannelLink, label: FrameLabel, fields: LogFields): void {
+    const frame = readChannelFrame(label, fields);
+
+    if (frame === null) {
+      link.pending.get(label.id ?? -1)?.reject(new Error(`unreadable reply from channel ${fields.channel}`));
+
+      return;
+    }
+
     match(frame)
       .with({ t: FrameType.Batch }, ({ frames }) => {
-        for (const inner of frames) this.#onFrame(link, inner);
+        for (const inner of frames) this.#onFrame(link, inner, fields);
       })
       .with({ t: FrameType.Snapshot }, ({ view }) => {
         link.replica = new Replica(view, this.#host.name);
       })
-      .with({ t: FrameType.Reply }, ({ id, reply }) => {
-        link.pending.get(id)?.resolve(reply);
-        link.pending.delete(id);
-      })
+      .with({ t: FrameType.Reply }, ({ id, reply }) => link.pending.get(id)?.resolve(reply))
       .with({ t: FrameType.Event }, ({ item }) => {
         const { replica } = link;
 

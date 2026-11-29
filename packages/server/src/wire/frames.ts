@@ -27,6 +27,9 @@ export interface NickClaim {
 export interface ChannelRequest {
   readonly channel: string;
   readonly op: ChannelOp;
+  // limits: false when the session shows no NAMES after a JOIN (draft/no-implicit-names), so the join reply
+  // carries no member list: in a channel of 50k that list is megabytes per join.
+  readonly names?: boolean | undefined;
 }
 
 export interface DirectMessage {
@@ -122,4 +125,9 @@ export type LinkFrame = { readonly t: "op"; readonly id: number; readonly sid: s
 export type ChannelFrame =
   | { readonly t: "snapshot"; readonly view: ChannelView }
   | { readonly t: "event"; readonly item: Sequenced }
-  | { readonly t: "reply"; readonly id: number; readonly reply: OpReply };
+  | { readonly t: "reply"; readonly id: number; readonly reply: OpReply }
+  // limits: several of the above in order, to relays that link with BATCH_HEADER.
+  | { readonly t: "batch"; readonly frames: readonly ChannelFrame[] };
+
+// A relay that understands batch frames says so when it links.
+export const BATCH_HEADER = "X-Nosplit-Batch";

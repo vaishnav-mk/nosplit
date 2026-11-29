@@ -41,7 +41,7 @@ export function handleJoin(state: ClientState, msg: Message, time: number): Clie
   let next = updateWindow(created, id, (w) =>
     self
       ? { ...w, name: channel, joined: true, members: new Map(), syncing: false }
-      : withMembers(w, (m) => m.set(idOf(state, nick), { nick, prefixes: "", away: false })),
+      : withMembers(w, (m) => m.set(idOf(state, nick), { nick, prefixes: "", away: false, userhost })),
   );
 
   if (self) next = setActive(next, id);

@@ -34,6 +34,9 @@ export function initialState(nick: string): ClientState {
     windows: [emptyWindow(STATUS_ID, "status", WindowKind.Status)],
     active: STATUS_ID,
     seq: 0,
+    whois: new Map(),
+    list: { entries: [], loading: false, quiet: false },
+    monitor: new Map(),
   };
 }
 
@@ -136,7 +139,7 @@ export function disconnected(state: ClientState, status: Status, text: string, t
     return w.kind === WindowKind.Channel ? { ...w, history, joined: false, members: new Map() } : { ...w, history };
   });
 
-  let next: ClientState = { ...state, windows, status };
+  let next: ClientState = { ...state, windows, status, monitor: new Map(), list: { ...state.list, loading: false, quiet: false } };
 
   for (const id of [STATUS_ID, ...joined]) next = addLine(next, id, { kind: LineKind.Error, text }, time);
 

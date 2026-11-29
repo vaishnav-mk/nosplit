@@ -1,3 +1,4 @@
+import { isChannelName, isValidNick } from "@nosplit/protocol";
 import { useCallback, useState } from "react";
 import * as v from "valibot";
 
@@ -55,6 +56,26 @@ export type Flag = (typeof Flag)[keyof typeof Flag];
 /** On by default only where there's room for it; /nicklist overrides either way. */
 export const decodeNicklist = (stored: string | null): Flag =>
   v.parse(v.fallback(v.picklist(Object.values(Flag)), () => (matchMedia("(min-width: 768px)").matches ? Flag.On : Flag.Off)), stored);
+
+/** Saved name lists: favourite channels (joined on every connect) and buddies (MONITORed). */
+export const ListPref = { Favourites: "favourites", Buddies: "buddies" } as const;
+
+export type ListPref = (typeof ListPref)[keyof typeof ListPref];
+
+const names = (valid: (name: string) => boolean) => v.pipe(v.string(), v.parseJson(), v.array(v.string()), v.filterItems(valid));
+
+// Entries that no longer check out are dropped one by one, so a single bad name doesn't lose the list.
+const LISTS = { [ListPref.Favourites]: names((name) => isChannelName(name, "#&", 200)), [ListPref.Buddies]: names((nick) => isValidNick(nick, 30)) };
+
+export function loadList(key: ListPref, stored: string | null = read(key)): string[] {
+  const result = v.safeParse(LISTS[key], stored);
+
+  return result.success ? result.output : [];
+}
+
+export function saveList(key: ListPref, list: readonly string[]): void {
+  write(key, JSON.stringify(list));
+}
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
 export const TCP_HOST = "nosplit.vaishnav.one";

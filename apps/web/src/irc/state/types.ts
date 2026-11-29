@@ -88,6 +88,8 @@ export interface Member {
   /** Membership prefixes, highest rank first, e.g. "@+". */
   readonly prefixes: string;
   readonly away: boolean;
+  /** "user@host" when the server told us (JOIN, userhost-in-names), else "". */
+  readonly userhost: string;
 }
 
 export interface IrcWindow {
@@ -119,6 +121,56 @@ export interface ServerInfo {
   readonly prefixChars: string;
 }
 
+/** One nick's WHOIS reply, folded from its numerics. */
+export interface Whois {
+  readonly nick: string;
+  readonly user: string;
+  readonly host: string;
+  readonly realname: string;
+  readonly server: string;
+  readonly serverInfo: string;
+  /** 313's text, "" when not an operator. */
+  readonly operator: string;
+  readonly account: string;
+  readonly channels: readonly string[];
+  /** Seconds idle and signon time (epoch seconds), from 317. */
+  readonly idle: number | null;
+  readonly signon: number | null;
+  readonly secure: boolean;
+  readonly away: string;
+  readonly certfp: string;
+  /** 338's real host or IP. */
+  readonly actually: string;
+  /** 401's text when there's no such nick. */
+  readonly error: string;
+  /** Set by 318. */
+  readonly done: boolean;
+  /** Asked for by the GUI: the numerics fold into state only, without irssi lines. */
+  readonly quiet: boolean;
+}
+
+export interface ListEntry {
+  readonly name: string;
+  readonly users: number;
+  readonly topic: string;
+}
+
+/** The last LIST reply. `quiet` as for Whois. */
+export interface ChannelList {
+  readonly entries: readonly ListEntry[];
+  readonly loading: boolean;
+  readonly quiet: boolean;
+}
+
+export const Presence = { Online: "online", Offline: "offline", Full: "full" } as const;
+
+export type Presence = (typeof Presence)[keyof typeof Presence];
+
+export interface Watched {
+  readonly nick: string;
+  readonly presence: Presence;
+}
+
 export interface ClientState {
   readonly status: Status;
   readonly nick: string;
@@ -129,4 +181,9 @@ export interface ClientState {
   readonly windows: readonly IrcWindow[];
   readonly active: string;
   readonly seq: number;
+  /** Folded nick to its latest WHOIS. */
+  readonly whois: ReadonlyMap<string, Whois>;
+  readonly list: ChannelList;
+  /** Folded nick to its MONITOR state; absent until the server says. */
+  readonly monitor: ReadonlyMap<string, Watched>;
 }

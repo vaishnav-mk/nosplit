@@ -4,6 +4,7 @@ import { IrcClient } from "../irc/client/client.ts";
 import type { Restore } from "../irc/client/restore.ts";
 import { activeWindow } from "../irc/state/state.ts";
 import { Status, WindowKind, type ClientState } from "../irc/state/types.ts";
+import { ListPref, loadList } from "./prefs.ts";
 import type { ConnectRequest } from "./types.ts";
 
 const KEY = "nosplit:session";
@@ -66,7 +67,17 @@ export function clearSession(): void {
 }
 
 export function openClient({ nick, url, sasl }: ConnectRequest, restore?: Restore): IrcClient {
-  const client = new IrcClient({ url, nick, realname: "nosplit web", sasl, restore });
+  const client = new IrcClient({
+    url,
+    nick,
+    realname: "nosplit web",
+    sasl,
+    restore,
+    // Read from storage on every connect, so a reconnect joins what was starred since the page loaded.
+    favourites: () => loadList(ListPref.Favourites),
+    buddies: () => loadList(ListPref.Buddies),
+  });
+
   client.start();
 
   return client;

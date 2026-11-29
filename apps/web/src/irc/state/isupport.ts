@@ -41,10 +41,11 @@ export function applyIsupport(info: ServerInfo, tokens: readonly string[]): Serv
   return next;
 }
 
-/** Splits "@+nick!user@host" into its prefixes (rank-ordered) and nick. */
+/** Splits "@+nick!user@host" into its prefixes (rank-ordered), nick and "user@host" ("" without one). */
 export interface Prefixed {
   readonly prefixes: string;
   readonly nick: string;
+  readonly userhost: string;
 }
 
 export function splitPrefixed(info: ServerInfo, entry: string): Prefixed {
@@ -52,7 +53,9 @@ export function splitPrefixed(info: ServerInfo, entry: string): Prefixed {
 
   while (i < entry.length && info.prefixChars.includes(entry.charAt(i))) i++;
 
-  return { prefixes: sortPrefixes(info, entry.slice(0, i)), nick: entry.slice(i).split("!")[0] ?? "" };
+  const [nick = "", userhost = ""] = entry.slice(i).split("!");
+
+  return { prefixes: sortPrefixes(info, entry.slice(0, i)), nick, userhost };
 }
 
 export function sortPrefixes(info: ServerInfo, prefixes: string): string {

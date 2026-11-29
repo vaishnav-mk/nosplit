@@ -1,6 +1,6 @@
 import { format, formatCtcp, message, parse, parseSource, splitText, type Message } from "@nosplit/protocol";
 import { match, P } from "ts-pattern";
-import { handle } from "../handlers/handle.ts";
+import { handleFor } from "../handlers/handle.ts";
 import { applyHistory, beforeRequest, latestRequest, setHistory } from "../handlers/history.ts";
 import { prefixOf } from "../handlers/messages.ts";
 import { EffectKind, runInput, type Effect } from "../input/commands.ts";
@@ -9,6 +9,7 @@ import { autoReplies } from "../negotiation/replies.ts";
 import type { SaslCredentials } from "../negotiation/sasl.ts";
 import { activeWindow, addActive, addTo, closeWindow, disconnected, ensureWindow, findWindow, idOf, initialState, sameNick, setActive, updateWindow } from "../state/state.ts";
 import { HistoryStatus, LineKind, Status, type ClientState, type LineData } from "../state/types.ts";
+import { connectLines } from "./connect.ts";
 import { Connection, type SocketFactory } from "./connection.ts";
 import { Requests, RouteKind } from "./requests.ts";
 import { rejoinOrder, restoreWindows, type Restore } from "./restore.ts";
@@ -20,9 +21,12 @@ export interface ClientOptions {
   readonly realname: string;
   readonly sasl: SaslCredentials | null;
   readonly restore?: Restore | undefined;
+  /** Read on every connect: channels to join and nicks to MONITOR. */
+  readonly favourites?: () => readonly string[];
+  readonly buddies?: () => readonly string[];
 }
 
-const line = (command: string, ...params: string[]) => format(message(command, params));
+export const line = (command: string, ...params: string[]) => format(message(command, params));
 const SASL_DONE = new Set(["902", "903", "904", "905", "906", "907"]);
 
 /** The IRC client: one connection, its CAP negotiation, and the window store. */
@@ -68,6 +72,11 @@ export class IrcClient {
     }
   }
 
+  /** Sends a raw line on behalf of the user; its replies land in the active window. */
+  send(out: string): void {
+    if (!this.#requests.send(out, { window: this.store.get().active, quiet: false })) this.store.set(addActive(this.store.get(), { kind: LineKind.Error, text: "Not connected" }, Date.now()));
+  }
+
   /** Asks for the page of history before the oldest line in a window, once at a time. */
   loadOlder(id: string): void {
     if (findWindow(this.store.get(), id)?.history === HistoryStatus.Idle) this.#fetch(beforeRequest(this.store.get(), id), id);
@@ -85,9 +94,7 @@ export class IrcClient {
     const now = Date.now();
 
     match(effect)
-      .with({ kind: EffectKind.Send }, (e) => {
-        if (!this.#requests.send(e.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: LineKind.Error, text: "Not connected" }, now));
-      })
+      .with({ kind: EffectKind.Send }, (e) => this.send(e.line))
       .with({ kind: EffectKind.Say }, (e) => this.#say(e.target, e.text, e.action))
       .with({ kind: EffectKind.Open }, (e) => {
         const [next, id] = ensureWindow(state, e.name);
@@ -149,7 +156,7 @@ export class IrcClient {
       .with({ kind: RouteKind.Failed }, (r) => this.store.set(setHistory(this.store.get(), r.window, HistoryStatus.Done)))
       .with({ kind: RouteKind.Line }, (r) => {
         this.#react(msg);
-        this.#fold(msg, r.window);
+        this.store.set(handleFor(this.store.get(), msg, r.window, Date.now()));
         this.#after(msg);
       })
       .exhaustive();
@@ -172,16 +179,7 @@ export class IrcClient {
     for (const out of autoReplies(state, msg, this.options.sasl)) this.#conn.send(out);
   }
 
-  /** Folds a server line into state; a labeled reply's "active window" output goes to the window that asked. */
-  #fold(msg: Message, window: string | undefined): void {
-    const state = this.store.get();
-    const routed = window !== undefined && window !== state.active && findWindow(state, window) !== undefined;
-    const next = handle(routed ? { ...state, active: window } : state, msg, Date.now());
-
-    this.store.set(routed && next.active === window ? { ...next, active: state.active } : next);
-  }
-
-  /** Follow-ups: rejoin after 001; after our JOIN, irssi's MODE query and the channel's recent history. */
+  /** Follow-ups: rejoin, favourites and MONITOR after 001; after our JOIN, irssi's MODE query and the channel's recent history. */
   #after(msg: Message): void {
     const state = this.store.get();
     const channel = msg.params[0] ?? "";
@@ -189,7 +187,9 @@ export class IrcClient {
     if (msg.command === "001") {
       this.#conn.resetBackoff();
 
-      if (this.#rejoin.length > 0) this.#conn.send(line("JOIN", this.#rejoin.join(",")));
+      const { favourites, buddies } = this.options;
+
+      for (const out of connectLines({ rejoin: this.#rejoin, favourites: favourites?.() ?? [], buddies: buddies?.() ?? [], casemapping: state.server.casemapping })) this.#conn.send(out);
       this.#rejoin = [];
       this.store.set({ ...state, status: Status.Connected });
     } else if (msg.command === "JOIN" && sameNick(state, parseSource(msg.source ?? "")?.nick ?? "", state.nick)) {

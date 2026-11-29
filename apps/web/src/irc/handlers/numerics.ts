@@ -41,8 +41,9 @@ function names(state: ClientState, channel: string, entries: readonly string[], 
     const members = win.syncing ? new Map(win.members) : new Map();
 
     for (const entry of entries) {
-      const { prefixes, nick } = splitPrefixed(state.server, entry);
-      members.set(idOf(state, nick), { nick, prefixes, away: win.members.get(idOf(state, nick))?.away ?? false });
+      const { prefixes, nick, userhost } = splitPrefixed(state.server, entry);
+      const known = win.members.get(idOf(state, nick));
+      members.set(idOf(state, nick), { nick, prefixes, away: known?.away ?? false, userhost: userhost || (known?.userhost ?? "") });
     }
 
     return { ...win, members, syncing: true };

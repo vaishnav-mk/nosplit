@@ -53,8 +53,8 @@ describe("handle", () => {
     const w = findWindow(state, "#chan");
     expect(w?.modes).toBe("ntl");
     expect([...(w?.members.values() ?? [])]).toEqual([
-      { nick: "me", prefixes: "", away: false },
-      { nick: "robert", prefixes: "@", away: true },
+      { nick: "me", prefixes: "", away: false, userhost: "" },
+      { nick: "robert", prefixes: "@", away: true, userhost: "b@h" },
     ]);
     const after = feed([":robert!b@h QUIT :gone", ":me!u@h PART #chan"], state);
     expect(findWindow(after, "#chan")).toBeUndefined();

@@ -7,7 +7,19 @@ export const READQ_BYTES = MAX_TAGS_BYTES + MAX_BODY_BYTES;
 export const SENDQ_BYTES = 96 * 1024;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+const lenient = new TextDecoder();
+
+// Valid UTF-8 never decodes to a lone surrogate, so a line with invalid bytes carries them as U+DCFF
+// and the session spots it with isWellFormed(); a literal U+FFFD stays valid. The session refuses
+// such a line whole, so a literal U+FFFD in it turning into U+DCFF too changes nothing.
+export function decodeLine(bytes: Uint8Array): string {
+  try {
+    return strict.decode(bytes);
+  } catch {
+    return lenient.decode(bytes).replaceAll("\uFFFD", "\uDCFF");
+  }
+}
 
 export function byteLength(value: string): number {
   return encoder.encode(value).length;
@@ -44,7 +56,7 @@ export class Framer {
     for (let lf = data.indexOf(10); lf !== -1; lf = data.indexOf(10, start)) {
       const end = lf > start && data[lf - 1] === 13 ? lf - 1 : lf;
 
-      if (end > start) lines.push(decoder.decode(data.subarray(start, end)));
+      if (end > start) lines.push(decodeLine(data.subarray(start, end)));
 
       start = lf + 1;
     }
@@ -58,6 +70,15 @@ export class Framer {
 // WebSocket frames carry one line each; tolerate a trailing or embedded CRLF from lax clients.
 export function frameLines(text: string): string[] {
   return text.split(/\r?\n/).filter((line) => line.length > 0);
+}
+
+const LF = new Uint8Array([10]);
+
+// binary.ircv3.net frames: TCP's framing, so each line is decoded on its own and only an invalid one is marked.
+export function binaryFrameLines(frame: Uint8Array): string[] {
+  const framer = new Framer();
+
+  return [...(framer.push(frame) ?? []), ...(framer.push(LF) ?? [])];
 }
 
 // Single-consumer async queue bridging callbacks (socket events) to an async iterator.

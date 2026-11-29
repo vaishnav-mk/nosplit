@@ -55,7 +55,7 @@ describe("registration", () => {
   it("rejects invalid UTF-8 with FAIL INVALID_UTF8", async () => {
     const client = new TestNetwork().connect();
 
-    client.transport.input("USER u * * :i\uFFFDrc");
+    client.transport.input("USER u * * :i\uDCFFrc");
     await settle();
     expect(client.transport.take()).toEqual([":irc.test FAIL USER INVALID_UTF8 :Message rejected for containing invalid UTF-8"]);
   });

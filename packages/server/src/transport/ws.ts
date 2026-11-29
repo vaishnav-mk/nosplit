@@ -1,5 +1,5 @@
 import { closeQuietly } from "../shared/close.ts";
-import { byteLength, frameLines, Inbox, READQ_BYTES, SENDQ_BYTES } from "./lines.ts";
+import { binaryFrameLines, byteLength, frameLines, Inbox, READQ_BYTES, SENDQ_BYTES } from "./lines.ts";
 import type { Peer, Transport } from "./types.ts";
 
 // https://ircv3.net/specs/extensions/websocket
@@ -8,7 +8,6 @@ export const TEXT = "text.ircv3.net";
 
 const SUPPORTED: ReadonlySet<string> = new Set([BINARY, TEXT]);
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 // Close reasons are limited to 123 bytes by RFC 6455.
 const MAX_CLOSE_REASON = 120;
@@ -20,19 +19,22 @@ export function pickSubprotocol(header: string | null): string | null {
   return offered.find((value) => SUPPORTED.has(value)) ?? null;
 }
 
+// The parts of the server end of a WebSocketPair the transport uses.
+export type ClientSocket = Pick<WebSocket, "accept" | "send" | "close" | "addEventListener" | "binaryType" | "bufferedAmount">;
+
 export class WsTransport implements Transport {
   readonly kind = "ws";
   readonly secure: boolean;
   readonly closed: Promise<void>;
   closeReason: string | null = null;
-  readonly #ws: WebSocket;
+  readonly #ws: ClientSocket;
   readonly #binary: boolean;
   readonly #inbox = new Inbox<string>();
   #closing = false;
   #resolveClosed: () => void = () => undefined;
 
   constructor(
-    ws: WebSocket,
+    ws: ClientSocket,
     readonly peer: Peer,
     subprotocol: string | null,
     secure: boolean,
@@ -46,16 +48,15 @@ export class WsTransport implements Transport {
     // Binary frames arrive as Blob by default, which the handler below can't read; the throw killed the socket.
     ws.binaryType = "arraybuffer";
     ws.accept();
-    ws.addEventListener("message", (event) => {
-      const text = event.data instanceof ArrayBuffer ? decoder.decode(event.data) : event.data;
-
-      if (byteLength(text) > READQ_BYTES) {
+    ws.addEventListener("message", ({ data }) => {
+      if ((data instanceof ArrayBuffer ? data.byteLength : byteLength(data)) > READQ_BYTES) {
         this.close("ReadQ exceeded");
 
         return;
       }
 
-      for (const line of frameLines(text)) this.#inbox.push(line);
+      // Text frames are valid UTF-8 by the WebSocket spec; binary ones are whatever the client sent.
+      for (const line of data instanceof ArrayBuffer ? binaryFrameLines(new Uint8Array(data)) : frameLines(data)) this.#inbox.push(line);
     });
     ws.addEventListener("close", (event) => {
       closeQuietly(ws, event.code);

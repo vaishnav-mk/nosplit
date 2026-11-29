@@ -10,6 +10,8 @@ export interface Transport {
   readonly peer: Peer;
   // TLS on the TCP port, or wss (WHOIS 671).
   readonly secure: boolean;
+  // A line that wasn't valid UTF-8 comes through with lone surrogates in place of the bad bytes (isWellFormed() is false).
+  // Once the transport is closing, it ends only after the close is done, so the caller can't drop the socket early.
   lines(): AsyncIterable<string>;
   send(line: string): void;
   close(reason?: string): void;

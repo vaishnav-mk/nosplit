@@ -16,8 +16,8 @@ export function tooLong(line: string): boolean {
 export function admit(ctx: Context, line: string, parsed: Message): Command | null {
   const { state } = ctx;
 
-  // shortcut: transports decode with replacement, so U+FFFD stands in for invalid UTF-8 (a literal U+FFFD is refused too); a fatal decode in transport/ would tell them apart.
-  if (line.includes("\uFFFD")) {
+  // Transports hand over invalid UTF-8 as lone surrogates (transport/lines.ts decodeLine); valid input can't contain one.
+  if (!line.isWellFormed()) {
     ctx.send(message("FAIL", [parsed.command, "INVALID_UTF8", "Message rejected for containing invalid UTF-8"], ctx.server.name));
 
     return null;

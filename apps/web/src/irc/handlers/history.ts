@@ -48,7 +48,8 @@ export function applyHistory(state: ClientState, target: string, msgs: readonly 
     fresh.push({ ...line, prefix: "", id: ++seq, time: timeOf(msg, now) });
   }
 
-  const lines = [...fresh, ...w.lines].toSorted((a, b) => a.time - b.time);
+  // History is always older than what the window holds; live lines keep arrival order, whatever clock stamped them.
+  const lines = [...fresh.toSorted((a, b) => a.time - b.time), ...w.lines];
   const history: HistoryStatus = msgs.length < HISTORY_PAGE ? HistoryStatus.Done : HistoryStatus.Idle;
 
   return updateWindow({ ...state, seq }, id, (win) => ({ ...win, lines, history }));

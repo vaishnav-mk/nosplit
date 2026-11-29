@@ -45,7 +45,7 @@ export class Session implements Context {
     this.state = new SessionState(deps.sid, deps.host);
     this.#outbox = new Outbox(transport, deps.sid);
     // wss is TLS to the edge; TLS on 6697 sets this once that transport exists.
-    this.state.secure = transport.kind === "ws";
+    this.state.secure = transport.secure;
 
     const uplink = new Uplink(deps.connect, this.state, (frame) => onEvent(this, frame));
 

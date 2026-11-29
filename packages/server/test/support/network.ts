@@ -108,11 +108,13 @@ export class TestNetwork {
     ...accountHandlers({ owners: this.#owners, links: this.#links, channelsOf: (sid) => this.#channelsOf(sid), op: (channel, sid, op) => this.#op(channel, sid, op) }),
   };
 
-  connect(): TestClient {
+  connect(secure = false): TestClient {
     this.#ids += 1;
 
     const sid = `sid${this.#ids}`;
     const transport = new MemoryTransport();
+
+    transport.secure = secure;
 
     const link: Link = {
       request: (kind, body) => {

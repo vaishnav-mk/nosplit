@@ -11,7 +11,7 @@ async function send(client: TestClient, ...lines: readonly string[]): Promise<st
 
 async function pair(capsA: readonly string[] = [], capsB: readonly string[] = []) {
   const network = new TestNetwork();
-  const a = network.connect();
+  const a = network.connect(true);
   const b = network.connect();
 
   await register(a, "alice", capsA);

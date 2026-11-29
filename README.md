@@ -62,7 +62,7 @@ Measured with `tools/excessflood`: bots in swarms across 6 regions, over a servi
 | Direct messages across relays | 20,000 a second clean | 10,000 users |
 | Registration | p50 445 ms (US East) to 882 ms (Oceania), p99 1.2 s | at 50,000 users |
 
-1-1.3% of bots in the largest runs lost their WebSocket within the first minute in two US colos. The same happens with plain `fetch`, and neither end logs it, so it's counted as a harness effect, not server loss.
+In the largest runs, 1-1.3% of bots lost their WebSocket in two US colos (IAD and EWR) after 17-85 s without traffic, with plain `fetch` too and with nothing logged on either end. A client PING every 15 s prevents it, so the load generator now sends one. Whether idle real clients there hit it before the server's 90 s PING hasn't been checked.
 
 ## Verification
 

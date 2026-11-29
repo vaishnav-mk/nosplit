@@ -1,112 +1,85 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
+import { match } from "ts-pattern";
 import { hhmm } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
-import { TCP_HOST, TCP_PORT } from "../ui/prefs.ts";
+import { decodeText, defaultServerUrl, usePref } from "../ui/prefs.ts";
 import type { ConnectProps } from "../ui/types.ts";
-import { useConnectForm } from "../ui/useConnectForm.ts";
 import { BANNER } from "./ClassicChat.tsx";
+import { Offline, offlineCommand } from "./offline.ts";
+import { Item } from "./StatusBar.tsx";
 
-interface InfoProps {
-  readonly children: ReactNode;
+interface InfoLine {
+  readonly id: number;
   readonly time: number;
+  readonly text: string;
+  readonly error: boolean;
 }
 
-function Info({ children, time }: InfoProps) {
-  return (
-    <p className="flex">
-      <span className="shrink-0 whitespace-pre">
-        {hhmm(time)} <span className="text-term-blue">-</span>!<span className="text-term-blue">-</span>{" "}
-      </span>
-      <span className="min-w-0 break-words">{children}</span>
-    </p>
-  );
-}
-
-interface FieldProps {
-  readonly id: string;
-  /** The bracketed label, padded so the inputs line up. */
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly autoComplete: string;
-  readonly type?: "password";
-  readonly placeholder?: string;
-  readonly autoFocus?: boolean;
-}
-
-function Field({ id, label, value, onChange, autoComplete, type, placeholder, autoFocus }: FieldProps) {
-  return (
-    <div className="flex items-baseline">
-      <label htmlFor={id}>{`[${label}]`.padEnd(11)}</label>
-      <input
-        id={id}
-        type={type ?? "text"}
-        className="min-w-0 flex-1 bg-transparent text-base text-term-white caret-term-fg outline-none placeholder:text-term-grey md:text-sm"
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete={autoComplete}
-        autoFocus={autoFocus}
-        autoCapitalize="off"
-        spellCheck={false}
-      />
-    </div>
-  );
-}
-
-const Hi = ({ children }: Pick<InfoProps, "children">) => <span className="text-term-bcyan">{children}</span>;
-
+/** irssi before /connect: the status window, a banner line and the prompt. No form, no buttons. */
 export function ClassicConnect({ appearance, onConnect }: ConnectProps) {
-  const form = useConnectForm(onConnect);
+  const [saved, setSaved] = usePref("nick", decodeText);
+  const [nick, setNick] = useState(() => saved || `guest${1000 + Math.floor(Math.random() * 9000)}`);
+  const [value, setValue] = useState("");
+  const [lines, setLines] = useState<readonly InfoLine[]>(() => [{ id: 0, time: Date.now(), text: BANNER, error: false }]);
   const now = useNow(10_000);
+
+  const say = (text: string, error: boolean) => setLines((held) => [...held, { id: held.length, time: Date.now(), text, error }]);
+
+  const run = (line: string) => {
+    const result = offlineCommand(line, defaultServerUrl());
+
+    match(result)
+      .with({ kind: Offline.Say }, ({ text, error }) => say(text, error))
+      .with({ kind: Offline.Nick }, (r) => {
+        setNick(r.nick);
+        setSaved(r.nick);
+        say(`You're now known as ${r.nick}`, false);
+      })
+      .with({ kind: Offline.Connect }, ({ url }) => onConnect({ nick, url, sasl: null }))
+      .with({ kind: Offline.Skin }, () => appearance.toggleSkin())
+      .exhaustive();
+  };
 
   return (
     <div className="flex h-dvh flex-col bg-term-bg font-term text-[13px] leading-[1.3] text-term-fg md:text-sm">
-      <header className="flex h-[1.3em] shrink-0 bg-term-bar whitespace-pre text-term-bar-fg">
-        <h1 className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-pre"> {BANNER}</h1>
-        <button type="button" className="cursor-pointer px-[1ch] hover:text-term-white focus-visible:outline focus-visible:outline-term-bcyan" onClick={appearance.toggleSkin}>
-          [kumo skin]
-        </button>
+      <header className="h-[1.3em] shrink-0 overflow-hidden bg-term-bar text-ellipsis whitespace-pre text-term-bar-fg">
+        <h1> {BANNER}</h1>
       </header>
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        <Info time={now}>
-          Welcome to <span className="font-bold">nosplit</span>. Pick a nick and press Enter.
-        </Info>
-        <Info time={now}>
-          The server is optional. Empty means <Hi>{form.placeholder}</Hi>
-        </Info>
-        <Info time={now}>
-          Desktop clients: <Hi>/connect {TCP_HOST} {TCP_PORT}</Hi> (plain text for now, TLS on the same port is coming)
-        </Info>
-        <Info time={now}>
-          HTTPS only? The WebSocket is <Hi>{form.placeholder}</Hi>
-        </Info>
-        <form onSubmit={form.submit} className="mt-[1.3em] flex max-w-[72ch] flex-col whitespace-pre" noValidate>
-          <Field id="classic-nick" label="nick" value={form.nick} onChange={form.setNick} autoComplete="nickname" autoFocus />
-          <Field id="classic-server" label="server" value={form.server} onChange={form.setServer} autoComplete="url" placeholder={form.placeholder} />
-          {form.sasl && (
-            <>
-              <Field id="classic-account" label="account" value={form.account} onChange={form.setAccount} autoComplete="username" placeholder="optional, SASL PLAIN" />
-              <Field id="classic-password" label="password" type="password" value={form.password} onChange={form.setPassword} autoComplete="current-password" />
-            </>
-          )}
-          <div className="mt-[1.3em]">
-            <button type="submit" className="cursor-pointer text-term-bcyan hover:text-term-white focus-visible:outline focus-visible:outline-term-bcyan">
-              [ connect ]
-            </button>
-          </div>
-        </form>
-        {form.error && (
-          <p role="alert" className="mt-[1.3em] text-term-red">
-            {hhmm(now)} -!- {form.error}
+      <main role="log" aria-label="Status window" className="min-h-0 flex-1 overflow-y-auto">
+        {lines.map((line) => (
+          <p key={line.id} className="flex">
+            <span className="shrink-0 whitespace-pre">
+              {hhmm(line.time)} {line.id > 0 && <><span className="text-term-blue">-</span>!<span className="text-term-blue">-</span>{" "}</>}
+            </span>
+            <span className={`min-w-0 break-words ${line.error ? "text-term-red" : ""}`}>{line.text}</span>
           </p>
-        )}
+        ))}
       </main>
       <div className="h-[1.3em] shrink-0 overflow-hidden bg-term-bar whitespace-pre text-term-bar-fg">
-        {" "}
-        <span className="text-term-cyan">[</span>
-        {hhmm(now)}
-        <span className="text-term-cyan">]</span> <span className="text-term-cyan">[</span>(not connected)<span className="text-term-cyan">]</span>
+        <Item>{hhmm(now)}</Item>
+        <Item>{nick}</Item>
+        <Item>1</Item>
+      </div>
+      <div className="flex shrink-0 items-baseline pb-[env(safe-area-inset-bottom)] whitespace-pre">
+        <label htmlFor="classic-input">[(status)] </label>
+        <input
+          id="classic-input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || value.trim() === "") return;
+            e.preventDefault();
+            setValue("");
+            run(value.trim());
+          }}
+          className="min-w-0 flex-1 bg-transparent text-base text-term-fg caret-term-fg outline-none md:text-sm"
+          autoFocus
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="send"
+        />
       </div>
     </div>
   );

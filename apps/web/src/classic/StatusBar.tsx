@@ -11,7 +11,7 @@ interface ItemProps {
 }
 
 /** irssi's `sb`: " [item]" with cyan brackets. */
-function Item({ children }: ItemProps) {
+export function Item({ children }: ItemProps) {
   return (
     <>
       {" "}

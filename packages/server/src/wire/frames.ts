@@ -16,6 +16,9 @@ export interface Hello {
   readonly channels: readonly Joined[];
   // Null until the session holds a nick.
   readonly user: User | null;
+  // presence: finished registration (older sessions: assumed once they hold a nick), and MONITOR targets to watch again.
+  readonly registered?: boolean | undefined;
+  readonly monitor?: readonly string[] | undefined;
 }
 
 export interface NickClaim {

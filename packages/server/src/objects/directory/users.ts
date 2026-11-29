@@ -4,6 +4,7 @@ import type { DurableMigrations } from "durability";
 import type { NickOwner } from "../../wire/frames.ts";
 import type { Lusers, UserCounts } from "../../wire/queries.ts";
 import { matchesWho } from "./match.ts";
+import type { IndexRow } from "./sweep.ts";
 
 // One row per held nick, in the user shard named by shards.ts.
 export const USERS_MIGRATIONS: DurableMigrations = [
@@ -45,6 +46,15 @@ export function putUser(sql: SqlStorage, owner: NickOwner): void {
 
 export function dropUser(sql: SqlStorage, nick: string, sid: string): void {
   sql.exec("DELETE FROM users WHERE folded = ? AND sid = ?", fold(nick), sid);
+}
+
+export function clearUser(sql: SqlStorage, folded: string): void {
+  sql.exec("DELETE FROM users WHERE folded = ?", folded);
+}
+
+// Every row with its session's relay, for the sweep.
+export function indexRows(sql: SqlStorage): IndexRow[] {
+  return sql.exec<{ folded: string; sid: string; relay: string }>("SELECT folded, sid, json_extract(owner, '$.relay') AS relay FROM users").toArray();
 }
 
 export function whoUsers(sql: SqlStorage, mask: string): NickOwner[] {

@@ -10,6 +10,7 @@ import { ACCOUNT_HANDLERS } from "./accounts.ts";
 import type { ChannelLinks } from "./links.ts";
 import type { Routes } from "./routes.ts";
 import * as ircv3 from "./ircv3.ts";
+import { missingChannel, republish } from "./presence.ts";
 import * as queries from "./queries.ts";
 
 export interface Attachment {
@@ -61,15 +62,24 @@ export async function quitSession(core: RelayCore, attachment: Attachment, reaso
   if (nick !== null) await core.nick(nick).release(sid);
 }
 
+// Directory lists every channel with members. When it can't answer (older code during a deploy), ask the channel.
+function listed(core: RelayCore, name: string): Promise<boolean> {
+  return core.directory.listed(name).catch(() => true);
+}
+
 // One handler per request kind in wire/frames.ts RelayRequests.
 export const HANDLERS: Handlers = {
   ...ACCOUNT_HANDLERS,
-  async hello(core, sid, { user, channels }) {
-    // A session that already holds a nick says hello again only after a relay restart, so it registered before.
-    core.save({ sid, nick: user?.nick ?? null, away: user?.away, registered: user !== null });
+  async hello(core, sid, hello) {
+    const { user, channels } = hello;
+
+    // Sessions from before `registered` say hello only once registered.
+    core.save({ sid, nick: user?.nick ?? null, away: user?.away, registered: hello.registered ?? user !== null });
     core.report();
 
     if (user === null) return { ok: true };
+
+    await republish({ relay: core.name, claim: (name, owner) => core.nick(name).claim(owner), watch: (name, watcher) => core.nick(name).watch(watcher, core.name) }, sid, hello);
 
     for (const joined of channels) {
       const reply = await core.links.op(joined.name, sid, { kind: "attach", user, seq: joined.seq }).catch(() => null);
@@ -97,8 +107,13 @@ export const HANDLERS: Handlers = {
 
     return { ok: true };
   },
-  op: (core, sid, { channel, op, names }) => {
+  async op(core, sid, { channel, op, names }) {
     if (op.kind === "message") queries.touch(core, sid);
+
+    const missing = core.links.replica(channel) === null ? missingChannel(op, fold(channel)) : null;
+
+    // Only JOIN creates a Channel object: a name nobody is in is answered here.
+    if (missing !== null && !(await listed(core, channel))) return missing;
 
     return core.links.op(channel, sid, op, names);
   },
@@ -128,7 +143,11 @@ export const HANDLERS: Handlers = {
     return { ok: relay === core.name ? core.deliverTo(event.target, event) : await core.relays.getByName(relay).deliverTo(event.target, event) };
   },
   async channel(core, _sid, { name }) {
-    return core.links.replica(name)?.view() ?? (await core.channel(name).view());
+    const replica = core.links.replica(name);
+
+    if (replica !== null) return replica.view();
+
+    return (await listed(core, name)) ? core.channel(name).view() : null;
   },
   whois: (core, _sid, { name }) => core.nick(name).owner(),
   async quit(core, sid, { reason }) {

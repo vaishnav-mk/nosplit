@@ -5,12 +5,12 @@ import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
 import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/version.ts";
 import type { NetworkEvent } from "../../wire/events.ts";
-import { BATCH_HEADER, type Counts, type ListEntry, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
 import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
-import { Cached } from "./cached.ts";
+import { NetworkReads } from "./cached.ts";
 import { relayDebug, type RelayDebug } from "./debug.ts";
 import { HANDLERS, quitSession, type Attachment, type Handler, type RelayCore } from "./handlers.ts";
 import { ChannelLinks } from "./links.ts";
@@ -20,9 +20,6 @@ import { Routes, stillHolds } from "./routes.ts";
 
 // Requests slower than this are logged with their kind, to find round trips worth cutting.
 const SLOW_REQUEST_MS = 500;
-const COUNTS_TTL_MS = 30_000;
-const LIST_CACHE_FROM = 100;
-const LIST_TTL_MS = 10_000;
 const decoder = new TextDecoder();
 
 // A session's proxy to the network: sessions dial in (hibernatable), channels are dialled out.
@@ -45,9 +42,9 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
   readonly #load = new LoadReports(this.ctx, this.env, this.name);
   readonly report = this.#load.report.bind(this.#load);
-  readonly #counts = new Cached<Counts>(() => COUNTS_TTL_MS);
-  // A small LIST is cheap and tests expect it exact; a big one is the expensive Directory read, and 10 s stale is invisible.
-  readonly #list = new Cached<readonly ListEntry[]>((entries) => (entries.length >= LIST_CACHE_FROM ? LIST_TTL_MS : 0));
+  readonly #reads = new NetworkReads(this.env);
+  readonly counts = this.#reads.counts.bind(this.#reads);
+  readonly list = this.#reads.list.bind(this.#reads);
 
   get name(): string {
     return this.ctx.id.name ?? "relay:unnamed";
@@ -139,18 +136,6 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     return this.env.DIRECTORY.getByName("directory");
   }
 
-  counts(): Promise<Counts> {
-    return this.#counts.get(async () => {
-      const [users, channels] = await Promise.all([this.env.POOL.getByName("pool").users(), this.directory.count()]);
-
-      return { users, channels };
-    }, Date.now());
-  }
-
-  list(): Promise<readonly ListEntry[]> {
-    return this.#list.get(() => this.directory.list(), Date.now());
-  }
-
   override alarm(): void {
     this.#load.report(true);
     this.links.sweep();
@@ -181,6 +166,11 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
   has(sid: string): boolean {
     return this.ctx.getWebSockets(sid).length > 0;
+  }
+
+  // RPC from Directory's ghost sweep: the sids no longer connected here.
+  absent(sids: readonly string[]): readonly string[] {
+    return sids.filter((sid) => !this.has(sid));
   }
 
   // RPC from other relays: WHOIS details for one of our sessions.

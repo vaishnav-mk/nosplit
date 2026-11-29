@@ -66,6 +66,8 @@ export class Replica {
     const { event } = item;
     const subject = event.kind === "join" ? event.modes : (this.#members.get(event.sid)?.modes ?? "");
     const narrow = isAuditorium(this.modes) && PRESENCE.has(event.kind) && subject === "";
+    // An account event with the account unchanged is a user mode change: replicas take it, clients see nothing.
+    const quiet = event.kind === "account" && this.#members.get(event.sid)?.user.account === event.from.account;
     const targets = new Set(narrow ? this.#privileged : this.local);
 
     if (narrow && this.local.has(event.sid)) targets.add(event.sid);
@@ -73,6 +75,8 @@ export class Replica {
     this.seq = Math.max(this.seq, item.seq);
     // SAFETY: APPLIERS maps every kind to the applier for exactly that kind's event.
     (APPLIERS[event.kind] as Applier<NetworkEvent>)(this, event);
+
+    if (quiet) return new Set();
 
     for (const sid of narrow ? this.#privileged : this.local) targets.add(sid);
 

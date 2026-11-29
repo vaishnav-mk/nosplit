@@ -59,7 +59,7 @@ export interface AwayOp {
   readonly user: User;
 }
 
-// The member's account or user modes changed; `user` carries them. Only an account change is an event.
+// The member's account or user modes changed; `user` carries them. Clients see only an account change.
 export interface AccountOp {
   readonly kind: "account";
   readonly id: string;

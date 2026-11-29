@@ -41,8 +41,8 @@ export function queryHandlers(network: QueryNetwork): QueryHandlers {
 
       return { ok: true };
     },
-    registered: (sid) => {
-      update(network, sid, { registered: true });
+    registered: (sid, { user }) => {
+      update(network, sid, { user, registered: true });
 
       return { ok: true };
     },

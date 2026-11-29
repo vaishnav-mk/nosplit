@@ -4,7 +4,7 @@ import { DurabilityAlarms } from "durability";
 import { closeQuietly } from "../../shared/close.ts";
 import { Latest } from "../../shared/latest.ts";
 import { log } from "../../shared/log.ts";
-import { restartIfOutdated, VERSION_HEADER } from "../../shared/version.ts";
+import { redial, restartIfOutdated, VERSION_HEADER } from "../../shared/version.ts";
 import type { ChannelView, Topic } from "../../wire/events.ts";
 import { BATCH_HEADER, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
 import { applyOrFail } from "./failed.ts";
@@ -177,9 +177,13 @@ export class Channel extends DurableObject<Env> {
     const topic: Topic | null = raw === null ? null : JSON.parse(raw);
     const directory = this.env.DIRECTORY.getByName("directory");
 
+    // Relays answer NAMES, TOPIC, MODE and messages for names Directory doesn't list without asking the channel, so a
+    // lost update would hide a live channel: two more tries.
     try {
-      if (users === 0) await directory.remove(name);
-      else await directory.update({ name, users, topic: topic?.text ?? "", secret: /[sp]/.test(this.#store.setting("modes") ?? "") });
+      await redial(async () => {
+        if (users === 0) await directory.remove(name);
+        else await directory.update({ name, users, topic: topic?.text ?? "", secret: /[sp]/.test(this.#store.setting("modes") ?? "") });
+      });
     } catch (error) {
       log("directory_failed", { channel: this.#folded, error: String(error) });
     }

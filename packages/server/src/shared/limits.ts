@@ -25,7 +25,7 @@ export const USER_MODES = "iow";
 export const DEFAULT_CHANNEL_MODES = "nt";
 
 // Channel modes by CHANMODES group (lists, always a param, a param when set, flags), plus prefixes.
-export const CHANNEL_MODES: ModeSpec = { lists: "beI", always: "k", onSet: "l", flags: "Cimnpst", prefixes: PREFIX_MODES };
+export const CHANNEL_MODES: ModeSpec = { lists: "beI", always: "k", onSet: "l", flags: "Cimnpstu", prefixes: PREFIX_MODES };
 export const KEYLEN = 23;
 export const KICKLEN = 390;
 

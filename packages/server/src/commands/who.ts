@@ -1,6 +1,7 @@
 import { RPL } from "@nosplit/protocol";
 
 import { isMask } from "../objects/directory/match.ts";
+import { visibleMembers } from "../shared/auditorium.ts";
 import type { Context } from "../session/context.ts";
 import { hidden } from "../session/render.ts";
 import { isChannel } from "../session/renderers.ts";
@@ -15,7 +16,7 @@ async function channelRows(ctx: Context, name: string): Promise<WhoRow[]> {
 
   if (view === null || (hidden(view) && !inside)) return [];
 
-  return view.members
+  return visibleMembers(view.members, view.modes, ctx.state.sid)
     .filter((member) => inside || member.user.modes?.includes("i") !== true)
     .map((member) => ({ channel: view.name, user: member.user, modes: member.modes }));
 }

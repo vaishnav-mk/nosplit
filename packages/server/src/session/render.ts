@@ -1,5 +1,6 @@
 import { message, RPL, type Message } from "@nosplit/protocol";
 
+import { visibleMembers } from "../shared/auditorium.ts";
 import { prefixOf } from "../shared/limits.ts";
 import type { ChannelView, NetworkEvent } from "../wire/events.ts";
 import { msgidOf } from "./msgid.ts";
@@ -63,7 +64,7 @@ export function namesReplies(view: ClientView, channel: ChannelView): Message[] 
   let chunk: string[] = [];
   let bytes = channel.name.length + view.nick.length;
 
-  for (const member of channel.members) {
+  for (const member of visibleMembers(channel.members, channel.modes, view.sid)) {
     const name = view.caps.has("userhost-in-names") ? sourceOf(member.user) : member.user.nick;
     const entry = `${prefixes(view, member.modes)}${name}`;
 

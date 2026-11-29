@@ -1,3 +1,5 @@
+import { defined } from "@nosplit/protocol";
+
 import type { Sequenced } from "../../../wire/events.ts";
 import type { ChannelOp, OpReply, OpRequest } from "../../../wire/ops.ts";
 import { history } from "./content/history.ts";
@@ -25,8 +27,8 @@ export interface Applied {
 }
 
 export function applyOp(ctx: OpContext, request: OpRequest): Applied {
-  // SAFETY: OPS maps every kind to the handler for exactly that kind's op.
-  const handler = OPS[request.op.kind] as OpHandler<ChannelOp>;
+  // SAFETY: OPS maps every kind to the handler for exactly that kind's op. A newer relay's unknown kind throws here.
+  const handler = defined(OPS[request.op.kind], `unknown op kind ${request.op.kind}`) as OpHandler<ChannelOp>;
   const { events, reply } = handler.apply(ctx, request);
   const items = events.map((event) => ({ seq: ctx.store.append(event), event }));
 

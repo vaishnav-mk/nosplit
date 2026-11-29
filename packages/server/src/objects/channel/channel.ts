@@ -1,17 +1,19 @@
+import { defined } from "@nosplit/protocol";
 import { DurableObject } from "cloudflare:workers";
 import { DurabilityAlarms } from "durability";
 
 import { log } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
 import { Latest } from "../../shared/net/latest.ts";
-import { redial, restartIfOutdated, VERSION_HEADER } from "../../shared/net/version.ts";
+import { restartIfOutdated } from "../../shared/net/version.ts";
 import type { ChannelView, Topic } from "../../wire/events.ts";
-import { BATCH_HEADER, FrameType, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, FrameType, WIRE_HEADER, WIRE_VERSION, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
 import { OpKind } from "../../wire/ops.ts";
 import { Fanout } from "./delivery/fanout.ts";
 import { Outbox } from "./delivery/outbox.ts";
+import { publishListing } from "./delivery/publish.ts";
 import { planSweep } from "./delivery/sweep.ts";
-import { applyOrFail } from "./ops/failed.ts";
+import { applyOrFail, failedReply } from "./ops/failed.ts";
 import { applyOp } from "./ops/index.ts";
 import type { OpContext } from "./ops/types.ts";
 import { SqlStore } from "./store/sql-store.ts";
@@ -30,7 +32,9 @@ export class Channel extends DurableObject<Env> {
   readonly #store: SqlStore;
   readonly #fanout: Fanout;
   readonly #outbox: Outbox;
-  readonly #publisher = new Latest(() => this.#publish());
+  // One update at a time, each sending the state as it is then: concurrent RPCs can land out of order, and a JOIN's
+  // update arriving after the QUIT's remove left emptied channels in LIST.
+  readonly #publisher = new Latest(() => publishListing(this.env.DIRECTORY.getByName("directory"), this.#store, this.#folded));
   readonly #alarms = new DurabilityAlarms({ context: this.ctx, handlers: { sweep: () => this.#sweep() } });
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -42,7 +46,7 @@ export class Channel extends DurableObject<Env> {
         for (const ws of ctx.getWebSockets(relay)) {
           // Relays on code from before batches take one frame at a time.
           if (!ctx.getTags(ws).includes(BATCH_HEADER)) frames.forEach((frame) => ws.send(frame));
-          else ws.send(frames.length === 1 ? (frames[0] ?? "") : `{"t":"batch","frames":[${frames.join(",")}]}`);
+          else ws.send(frames.length === 1 ? defined(frames[0], "one frame") : `{"t":"${FrameType.Batch}","frames":[${frames.join(",")}]}`);
         }
       },
       defer: setTimeout.bind(globalThis),
@@ -63,7 +67,7 @@ export class Channel extends DurableObject<Env> {
 
     if (request.headers.get("Upgrade") !== "websocket" || relay === "") return new Response("expected a relay link", { status: 426 });
 
-    restartIfOutdated(this.ctx, this.env.VERSION, request.headers.get(VERSION_HEADER), `channel:${this.#folded}`);
+    restartIfOutdated(this.ctx, request.headers.get(WIRE_HEADER), `channel:${this.#folded}`);
 
     const { 0: client, 1: server } = new WebSocketPair();
 
@@ -73,12 +77,23 @@ export class Channel extends DurableObject<Env> {
     server.send(JSON.stringify({ t: FrameType.Snapshot, view: this.#fanout.snapshot(relay) } satisfies ChannelFrame));
     log("channel_link", { channel: this.#folded, relay });
 
-    return new Response(null, { status: 101, webSocket: client });
+    // The relay compares it too: a relay on an older wire version restarts onto the new code.
+    return new Response(null, { status: 101, webSocket: client, headers: { [WIRE_HEADER]: String(WIRE_VERSION) } });
   }
 
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const frame: LinkFrame = JSON.parse(data instanceof ArrayBuffer ? decoder.decode(data) : data);
-    const relay = this.ctx.getTags(ws)[0] ?? "";
+
+    try {
+      await this.#onOp(defined(this.ctx.getTags(ws)[0], "a relay link without its relay tag"), frame);
+    } catch (error) {
+      // A broken invariant outside the op itself still answers the relay, which would otherwise wait out its timeout.
+      log("link_frame_failed", { channel: this.#folded, sid: frame.sid, op: frame.op.kind, error: String(error) });
+      ws.send(JSON.stringify({ t: FrameType.Reply, id: frame.id, reply: failedReply(frame.op) } satisfies ChannelFrame));
+    }
+  }
+
+  async #onOp(relay: string, frame: LinkFrame): Promise<void> {
     const before = this.#listed();
     const subject = this.#store.member(frame.sid);
     const modes = this.#store.setting(Setting.Modes) ?? "";
@@ -167,27 +182,5 @@ export class Channel extends DurableObject<Env> {
   // What LIST shows of this channel; a change republishes it to Directory.
   #listed(): string {
     return JSON.stringify([this.#store.count(), this.#store.setting(Setting.Topic), this.#store.setting(Setting.Modes)]);
-  }
-
-  // One update at a time, each sending the state as it is then: concurrent RPCs can land out of order, and a JOIN's
-  // update arriving after the QUIT's remove left emptied channels in LIST. Reads counts, not the member list: a
-  // big channel publishes on every join.
-  async #publish(): Promise<void> {
-    const name = this.#store.setting(Setting.Name) ?? this.#folded;
-    const users = this.#store.count();
-    const raw = this.#store.setting(Setting.Topic);
-    const topic: Topic | null = raw === null ? null : JSON.parse(raw);
-    const directory = this.env.DIRECTORY.getByName("directory");
-
-    // Relays answer NAMES, TOPIC, MODE and messages for names Directory doesn't list without asking the channel, so a
-    // lost update would hide a live channel: two more tries.
-    try {
-      await redial(async () => {
-        if (users === 0) await directory.remove(name);
-        else await directory.update({ name, users, topic: topic?.text ?? "", secret: /[sp]/.test(this.#store.setting(Setting.Modes) ?? "") });
-      });
-    } catch (error) {
-      log("directory_failed", { channel: this.#folded, error: String(error) });
-    }
   }
 }

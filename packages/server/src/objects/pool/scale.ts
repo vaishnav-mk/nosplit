@@ -1,7 +1,7 @@
 import type { TopologyMemberInput } from "durability/experimental";
 
 import type { Region } from "../../shared/topology/regions.ts";
-import { relayName, SEED_RELAYS } from "../../shared/topology/topology.ts";
+import { MemberState, relayName, SEED_RELAYS } from "../../shared/topology/topology.ts";
 
 // Sessions per relay before new sessions go elsewhere. Where a relay saturates is in docs/notes/scale.md.
 export const TARGET_SESSIONS = 500;
@@ -21,7 +21,7 @@ export function planRelays(region: Region, current: number, loads: ReadonlyMap<s
 
   return Array.from({ length: size }, (_, index) => ({
     id: relayName(region, index),
-    state: full(index) ? ("draining" as const) : ("active" as const),
+    state: full(index) ? MemberState.Draining : MemberState.Active,
     locationHint: region,
   }));
 }

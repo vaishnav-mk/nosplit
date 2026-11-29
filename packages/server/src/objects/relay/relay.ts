@@ -3,23 +3,22 @@ import { DurableObject } from "cloudflare:workers";
 
 import { log } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
-import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/net/version.ts";
+import { restartIfOutdated } from "../../shared/net/version.ts";
 import type { NetworkEvent } from "../../wire/events.ts";
-import { BATCH_HEADER, FrameType, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, FrameType, WIRE_HEADER, WIRE_VERSION, type RelayFrame, type SessionFrame } from "../../wire/frames.ts";
 import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
 import { ChannelLinks } from "./channels/links.ts";
 import { relayDebug, type RelayDebug } from "./debug.ts";
-import { HANDLERS, quitSession, type Attachment, type Handler, type RelayCore } from "./handlers/handlers.ts";
+import { answer } from "./handlers/answer.ts";
+import { quitSession, type Attachment, type RelayCore } from "./handlers/handlers.ts";
 import { profileOf } from "./handlers/queries.ts";
 import { NetworkReads } from "./sessions/cached.ts";
 import { LoadReports } from "./sessions/load.ts";
 import { Routes, stillHolds } from "./sessions/routes.ts";
 
-// Requests slower than this are logged with their kind, to find round trips worth cutting.
-const SLOW_REQUEST_MS = 500;
 const decoder = new TextDecoder();
 
 // A session's proxy to the network: sessions dial in (hibernatable), channels are dialled out.
@@ -29,10 +28,13 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     name: this.name,
     open: async (folded) => {
       const response = await this.env.CHANNEL.getByName(folded).fetch("https://channel/link", {
-        headers: { Upgrade: "websocket", "X-Relay": this.name, [VERSION_HEADER]: versionTag(this.env.VERSION), [BATCH_HEADER]: "1" },
+        headers: { Upgrade: "websocket", "X-Relay": this.name, [WIRE_HEADER]: String(WIRE_VERSION), [BATCH_HEADER]: "1" },
       });
 
       if (response.webSocket === null) throw new Error(`channel ${folded} refused the link: ${response.status}`);
+
+      // A channel that woke on newer wire code than ours: restart, and our sessions reattach on the new code too.
+      restartIfOutdated(this.ctx, response.headers.get(WIRE_HEADER), this.name);
 
       return response.webSocket;
     },
@@ -40,6 +42,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     has: this.has.bind(this),
   });
 
+  readonly #started = Date.now();
   readonly #load = new LoadReports(this.ctx, this.env, this.name);
   readonly report = this.#load.report.bind(this.#load);
   readonly #reads = new NetworkReads(this.env);
@@ -55,7 +58,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
     if (request.headers.get("Upgrade") !== "websocket" || sid === "") return new Response("expected a session", { status: 426 });
 
-    restartIfOutdated(this.ctx, this.env.VERSION, request.headers.get(VERSION_HEADER), this.name);
+    restartIfOutdated(this.ctx, request.headers.get(WIRE_HEADER), this.name);
 
     const { 0: client, 1: server } = new WebSocketPair();
 
@@ -69,21 +72,8 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const frame: SessionFrame = JSON.parse(data instanceof ArrayBuffer ? decoder.decode(data) : data);
     const attachment: Attachment = ws.deserializeAttachment();
-    // SAFETY: HANDLERS maps every kind to the handler for exactly that kind's body.
-    const handler = HANDLERS[frame.kind] as Handler<RequestKind>;
 
-    try {
-      const started = Date.now();
-      const body = await handler(this, attachment.sid, frame.body);
-      const ms = Date.now() - started;
-
-      if (ms >= SLOW_REQUEST_MS) log("request_slow", { sid: attachment.sid, relay: this.name, kind: frame.kind, ms });
-
-      ws.send(JSON.stringify({ t: FrameType.Reply, id: frame.id, body } satisfies RelayFrame));
-    } catch (error) {
-      log("request_failed", { sid: attachment.sid, relay: this.name, kind: frame.kind, error: String(error) });
-      ws.send(JSON.stringify({ t: FrameType.Fail, id: frame.id, error: String(error) } satisfies RelayFrame));
-    }
+    ws.send(JSON.stringify(await answer(this, attachment.sid, frame)));
   }
 
   override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
@@ -185,6 +175,6 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   }
 
   debug(): Promise<RelayDebug> {
-    return relayDebug({ name: this.name, sockets: this.ctx.getWebSockets(), links: this.links, version: this.env.VERSION });
+    return relayDebug({ name: this.name, sockets: this.ctx.getWebSockets(), links: this.links, version: this.env.VERSION, started: this.#started });
   }
 }

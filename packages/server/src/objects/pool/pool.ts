@@ -4,7 +4,7 @@ import { DurabilityTopology, type TopologySnapshot } from "durability/experiment
 
 import { log } from "../../shared/log.ts";
 import { REGIONS, type Region } from "../../shared/topology/regions.ts";
-import { relayGroup, topologyKey } from "../../shared/topology/topology.ts";
+import { MemberState, relayGroup, topologyKey } from "../../shared/topology/topology.ts";
 import { planRelays } from "./scale.ts";
 
 // A relay's report older than this no longer counts towards users.
@@ -56,7 +56,7 @@ export class Pool extends DurableObject<Env> {
     if (unchanged) return;
 
     const { published } = await this.#topology.update(group, () => ({ members }));
-    const draining = members.filter((member) => member.state === "draining").length;
+    const draining = members.filter((member) => member.state === MemberState.Draining).length;
 
     log("pool_scaled", { relay: group, from: current.length, to: members.length, draining, sessions: loads.values().reduce((a, b) => a + b, 0), published });
   }

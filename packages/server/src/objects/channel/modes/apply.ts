@@ -1,4 +1,5 @@
 import { completeMask, ERR, type ModeChange } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 import { CHANNEL_MODES, ChannelMode, KEYLEN, MAXLIST, MemberMode, PREFIX_MODES } from "../../../shared/irc/limits.ts";
 import type { Member } from "../../../wire/events.ts";
@@ -129,16 +130,14 @@ function list({ input, by }: Step, { add, mode, arg }: ModeChange): Result {
   return { add, mode, arg: mask };
 }
 
+// The letter comes from the client (parsed, but any CHANMODES letter): the rest are flags.
 function stepFor(mode: string): (step: Step, change: ModeChange) => Result {
-  if (CHANNEL_MODES.prefixes.includes(mode)) return prefix;
-
-  if (CHANNEL_MODES.lists.includes(mode)) return list;
-
-  if (mode === ChannelMode.Key) return key;
-
-  if (mode === ChannelMode.Limit) return limit;
-
-  return flag;
+  return match(mode)
+    .when((letter) => CHANNEL_MODES.prefixes.includes(letter), () => prefix)
+    .when((letter) => CHANNEL_MODES.lists.includes(letter), () => list)
+    .with(ChannelMode.Key, () => key)
+    .with(ChannelMode.Limit, () => limit)
+    .otherwise(() => flag);
 }
 
 // Applies parsed changes for one sender: ops change anything; anyone may list bans; ops list e and I.

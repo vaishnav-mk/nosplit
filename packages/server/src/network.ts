@@ -1,8 +1,8 @@
 import { DurabilityTopology, type TopologyClient, type TopologyMember } from "durability/experimental";
 
 import { SocketLink, type Connector } from "./session/uplink/link.ts";
-import { VERSION_HEADER, versionTag } from "./shared/net/version.ts";
 import type { Region } from "./shared/topology/regions.ts";
+import { WIRE_HEADER, WIRE_VERSION } from "./wire/frames.ts";
 import { pickRelay, regionOfGroup, relayGroup, relayMembers, relayName, SEED_RELAYS, topologyKey } from "./shared/topology/topology.ts";
 
 let client: TopologyClient | null = null;
@@ -48,7 +48,7 @@ export function connector(env: Env, relay: string, region: Region, sid: string):
     const started = Date.now();
 
     const response = await env.RELAY.getByName(relay, { locationHint: region }).fetch(`https://relay/session?sid=${encodeURIComponent(sid)}`, {
-      headers: { Upgrade: "websocket", [VERSION_HEADER]: versionTag(env.VERSION) },
+      headers: { Upgrade: "websocket", [WIRE_HEADER]: String(WIRE_VERSION) },
     });
 
     if (response.webSocket === null) throw new Error(`relay ${relay} refused the session: ${response.status}`);

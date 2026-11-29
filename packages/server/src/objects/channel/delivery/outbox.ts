@@ -1,3 +1,5 @@
+import { defined } from "@nosplit/protocol";
+
 // Frames for relay links, sent at most once per TICK_MS per link. A busy channel sends one batch per relay per tick
 // instead of one frame per relay per message: links x messages sends capped at links x 100/s. Idle, a frame goes out
 // right after the op that made it. Flushes ride on the ops themselves: under load a DO's timers fire late, so a timer
@@ -58,7 +60,7 @@ export class Outbox {
     for (const relay of this.#host.relays()) {
       const picked = entries.flatMap((entry, index) => (entry.to === null || entry.to.has(relay) ? [index] : []));
       const key = picked.join(",");
-      const frames = lists.get(key) ?? picked.flatMap((index) => entries[index]?.json ?? []);
+      const frames = lists.get(key) ?? picked.map((index) => defined(entries[index], "a picked outbox entry").json);
 
       lists.set(key, frames);
 

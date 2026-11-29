@@ -1,6 +1,11 @@
-import type { TopologyMember, TopologyMemberInput } from "durability/experimental";
+import type { TopologyMember, TopologyMemberInput, TopologyMemberState } from "durability/experimental";
 
 import { REGIONS, type Region } from "./regions.ts";
+
+// Active relays take new sessions; draining ones keep theirs and take no more.
+export const MemberState = { Active: "active", Draining: "draining" } as const satisfies Record<string, TopologyMemberState>;
+
+export type MemberState = (typeof MemberState)[keyof typeof MemberState];
 
 // Relays per region until Pool publishes a snapshot; Pool starts from the same count, so the two agree.
 export const SEED_RELAYS = 2;
@@ -22,7 +27,7 @@ export function regionOfGroup(group: string): Region | null {
 }
 
 export function relayMembers(region: Region, count: number): readonly TopologyMemberInput[] {
-  return Array.from({ length: count }, (_, index) => ({ id: relayName(region, index), state: "active" as const, locationHint: region }));
+  return Array.from({ length: count }, (_, index) => ({ id: relayName(region, index), state: MemberState.Active, locationHint: region }));
 }
 
 // FNV-1a: a stable spread of session ids over relays.
@@ -35,7 +40,7 @@ function hash(value: string): number {
 }
 
 export function pickRelay(members: readonly TopologyMember[], sid: string): string | null {
-  const active = members.filter((member) => member.state === "active");
+  const active = members.filter((member) => member.state === MemberState.Active);
 
   return active[hash(sid) % Math.max(active.length, 1)]?.id ?? null;
 }

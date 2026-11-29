@@ -38,7 +38,7 @@ export const ChannelMode = {
 export type ChannelMode = (typeof ChannelMode)[keyof typeof ChannelMode];
 
 // Membership modes, highest first, and the prefix each shows as.
-export const PREFIX_MODES = "ov";
+export const PREFIX_MODES = `${MemberMode.Op}${MemberMode.Voice}`;
 export const PREFIX_CHARS = "@+";
 
 export function prefixOf(mode: string): string {
@@ -46,13 +46,22 @@ export function prefixOf(mode: string): string {
 }
 
 // User modes: i and w are self-set, o comes from OPER (004, MODE).
-export const USER_MODES = "iow";
+export const USER_MODES = `${UserMode.Invisible}${UserMode.Oper}${UserMode.Wallops}`;
 
 // Channel modes a new channel starts with.
-export const DEFAULT_CHANNEL_MODES = "nt";
+export const DEFAULT_CHANNEL_MODES = `${ChannelMode.NoExternal}${ChannelMode.TopicLock}`;
 
 // Channel modes by CHANMODES group (lists, always a param, a param when set, flags), plus prefixes.
-export const CHANNEL_MODES: ModeSpec = { lists: "beI", always: "k", onSet: "l", flags: "Cimnpstu", prefixes: PREFIX_MODES };
+const { Ban, Except, InviteExcept, Key, Limit, NoCtcp, InviteOnly, Moderated, NoExternal, Private, Secret, TopicLock, Auditorium } = ChannelMode;
+
+export const CHANNEL_MODES: ModeSpec = {
+  lists: `${Ban}${Except}${InviteExcept}`,
+  always: Key,
+  onSet: Limit,
+  flags: `${NoCtcp}${InviteOnly}${Moderated}${NoExternal}${Private}${Secret}${TopicLock}${Auditorium}`,
+  prefixes: PREFIX_MODES,
+};
+
 export const KEYLEN = 23;
 export const KICKLEN = 390;
 
@@ -78,11 +87,11 @@ export function isupportTokens(network: string): readonly string[] {
     `CHATHISTORY=${CHATHISTORY_LIMIT}`,
     // LIST masks (M), negated masks (N) and user counts (U).
     "ELIST=MNU",
-    "EXCEPTS=e",
-    "INVEX=I",
+    `EXCEPTS=${Except}`,
+    `INVEX=${InviteExcept}`,
     `KEYLEN=${KEYLEN}`,
     `KICKLEN=${KICKLEN}`,
-    `MAXLIST=beI:${MAXLIST}`,
+    `MAXLIST=${CHANNEL_MODES.lists}:${MAXLIST}`,
     "MODES=4",
     `MONITOR=${MONITOR_LIMIT}`,
     "MSGREFTYPES=msgid,timestamp",

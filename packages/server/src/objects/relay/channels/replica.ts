@@ -1,4 +1,4 @@
-import { formatSource } from "@nosplit/protocol";
+import { defined, formatSource } from "@nosplit/protocol";
 
 import { isAuditorium, PRESENCE, visibleMembers } from "../../../shared/irc/auditorium.ts";
 import { CHANNEL_MODES, DEFAULT_CHANNEL_MODES } from "../../../shared/irc/limits.ts";
@@ -64,6 +64,9 @@ export class Replica {
   // an unprivileged member's presence reaches only privileged members and itself.
   apply(item: Sequenced): ReadonlySet<string> {
     const { event } = item;
+    // SAFETY: APPLIERS maps every kind to the applier for exactly that kind's event. A newer channel's unknown kind
+    // throws here, before the replica changes.
+    const applier = defined(APPLIERS[event.kind], `no applier for event kind ${event.kind}`) as Applier<NetworkEvent>;
     const subject = event.kind === EventKind.Join ? event.modes : (this.#members.get(event.sid)?.modes ?? "");
     const narrow = isAuditorium(this.modes) && PRESENCE.has(event.kind) && subject === "";
     // An account event with the account unchanged is a user mode change: replicas take it, clients see nothing.
@@ -73,8 +76,7 @@ export class Replica {
     if (narrow && this.local.has(event.sid)) targets.add(event.sid);
 
     this.seq = Math.max(this.seq, item.seq);
-    // SAFETY: APPLIERS maps every kind to the applier for exactly that kind's event.
-    (APPLIERS[event.kind] as Applier<NetworkEvent>)(this, event);
+    applier(this, event);
 
     if (quiet) return new Set();
 

@@ -1,4 +1,5 @@
 import { fold } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 import { log } from "../../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../../shared/net/close.ts";
@@ -124,7 +125,13 @@ export class ChannelLinks {
 
       if (link === undefined) return;
 
-      this.#onFrame(link, frame);
+      try {
+        this.#onFrame(link, frame);
+      } catch (error) {
+        // An event kind this code can't apply (a newer channel) or a broken invariant: logged, the link stays up.
+        log("link_frame_failed", { relay: this.#host.name, channel: folded, frame: frame.t, error: String(error) });
+      }
+
       // After the op's continuation (attach adopts its member there): an idle link keeps this relay awake for nothing.
       setTimeout(() => {
         if (link.replica?.local.size === 0 && link.pending.size === 0 && this.#links.get(folded) === link) {
@@ -143,32 +150,23 @@ export class ChannelLinks {
   }
 
   #onFrame(link: ChannelLink, frame: ChannelFrame): void {
-    if (frame.t === FrameType.Batch) {
-      for (const inner of frame.frames) this.#onFrame(link, inner);
+    match(frame)
+      .with({ t: FrameType.Batch }, ({ frames }) => {
+        for (const inner of frames) this.#onFrame(link, inner);
+      })
+      .with({ t: FrameType.Snapshot }, ({ view }) => {
+        link.replica = new Replica(view, this.#host.name);
+      })
+      .with({ t: FrameType.Reply }, ({ id, reply }) => {
+        link.pending.get(id)?.resolve(reply);
+        link.pending.delete(id);
+      })
+      .with({ t: FrameType.Event }, ({ item }) => {
+        const { replica } = link;
 
-      return;
-    }
-
-    if (frame.t === FrameType.Snapshot) {
-      link.replica = new Replica(frame.view, this.#host.name);
-
-      return;
-    }
-
-    if (frame.t === FrameType.Reply) {
-      link.pending.get(frame.id)?.resolve(frame.reply);
-      link.pending.delete(frame.id);
-
-      return;
-    }
-
-    const { replica } = link;
-
-    if (replica === null) return;
-
-    const targets = replica.apply(frame.item);
-
-    this.#host.deliver(targets, { t: FrameType.Event, channel: replica.name, seq: frame.item.seq, event: frame.item.event });
+        if (replica !== null) this.#host.deliver(replica.apply(item), { t: FrameType.Event, channel: replica.name, seq: item.seq, event: item.event });
+      })
+      .exhaustive();
   }
 
   // The channel went away (deploy, restart, overload): relink.ts reattaches our members.

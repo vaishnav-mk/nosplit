@@ -97,10 +97,10 @@ export const HANDLERS: Handlers = {
 
     return { ok: true };
   },
-  op: (core, sid, { channel, op }) => {
+  op: (core, sid, { channel, op, names }) => {
     if (op.kind === "message") queries.touch(core, sid);
 
-    return core.links.op(channel, sid, op);
+    return core.links.op(channel, sid, op, names);
   },
   async dm(core, sid, { to, event }) {
     queries.touch(core, sid);

@@ -1,6 +1,7 @@
 import { fold } from "@nosplit/protocol";
 
 import { applyOp } from "../../src/objects/channel/ops/index.ts";
+import { Replica } from "../../src/objects/relay/replica.ts";
 import type { ServerInfo } from "../../src/session/context.ts";
 import type { Link, LinkEvents } from "../../src/session/link.ts";
 import { Session } from "../../src/session/session.ts";
@@ -30,6 +31,7 @@ export class TestNetwork {
   readonly #links = new Map<string, LinkEvents>();
   readonly #owners = new Owners((sid, event) => this.#links.get(sid)?.event({ t: "event", channel: null, seq: 0, event }));
   readonly #channels = new Map<string, MemoryStore>();
+  readonly #replicas = new Map<string, Replica>();
   #ids = 0;
 
   readonly #queries = {
@@ -161,19 +163,18 @@ export class TestNetwork {
       .toArray();
   }
 
-  // Applies an op like a channel object, and delivers its events like relays would: to members before or after.
+  // Applies an op like a channel object, and delivers its events through one relay replica, like a relay would.
   #op(channel: string, sid: string, op: ChannelOp): OpReply {
     const store = this.#store(channel);
-    const targets = new Set(store.members().map((member) => member.sid));
+    const replica = this.#replicas.get(fold(channel)) ?? new Replica({ name: channel, seq: store.seq(), topic: null, members: store.members() }, "test");
 
+    this.#replicas.set(fold(channel), replica);
     this.#ids += 1;
 
     const { items, reply } = applyOp({ store, now: Date.now(), folded: fold(channel), id: `event${this.#ids}` }, { sid, relay: "test", op });
 
-    for (const member of store.members()) targets.add(member.sid);
-
     for (const item of items) {
-      for (const target of targets) this.#links.get(target)?.event({ t: "event", channel, seq: item.seq, event: item.event });
+      for (const target of replica.apply(item)) this.#links.get(target)?.event({ t: "event", channel, seq: item.seq, event: item.event });
     }
 
     return reply;

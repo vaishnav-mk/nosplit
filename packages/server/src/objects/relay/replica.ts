@@ -1,5 +1,6 @@
 import { formatSource } from "@nosplit/protocol";
 
+import { isAuditorium, PRESENCE, visibleMembers } from "../../shared/auditorium.ts";
 import { CHANNEL_MODES, DEFAULT_CHANNEL_MODES } from "../../shared/limits.ts";
 import type { ChannelView, EventKind, Member, NetworkEvent, Sequenced, Topic, User } from "../../wire/events.ts";
 
@@ -44,6 +45,8 @@ export class Replica {
   modes: string;
   // Sessions on this relay that are members.
   readonly local = new Set<string>();
+  // Local members holding a prefix mode: who sees an auditorium's presence events.
+  readonly #privileged = new Set<string>();
   readonly #members = new Map<string, Member>();
   readonly #relay: string;
 
@@ -57,16 +60,23 @@ export class Replica {
     for (const member of view.members) this.put(member);
   }
 
-  // Applies one event and returns the local sessions that should see it: members before or after.
+  // Applies one event and returns the local sessions that should see it: members before or after. In an auditorium
+  // an unprivileged member's presence reaches only privileged members and itself.
   apply(item: Sequenced): ReadonlySet<string> {
-    const targets = new Set(this.local);
     const { event } = item;
+    const subject = event.kind === "join" ? event.modes : (this.#members.get(event.sid)?.modes ?? "");
+    const narrow = isAuditorium(this.modes) && PRESENCE.has(event.kind) && subject === "";
+    const targets = new Set(narrow ? this.#privileged : this.local);
+
+    if (narrow && this.local.has(event.sid)) targets.add(event.sid);
 
     this.seq = Math.max(this.seq, item.seq);
     // SAFETY: APPLIERS maps every kind to the applier for exactly that kind's event.
     (APPLIERS[event.kind] as Applier<NetworkEvent>)(this, event);
 
-    for (const sid of this.local) targets.add(sid);
+    for (const sid of narrow ? this.#privileged : this.local) targets.add(sid);
+
+    if (narrow && this.local.has(event.sid)) targets.add(event.sid);
 
     return targets;
   }
@@ -74,7 +84,18 @@ export class Replica {
   put(member: Member): void {
     this.#members.set(member.sid, member);
 
-    if (member.relay === this.#relay) this.local.add(member.sid);
+    // A member that reattached elsewhere is no longer ours to deliver to, or to quit.
+    if (member.relay !== this.#relay) {
+      this.local.delete(member.sid);
+      this.#privileged.delete(member.sid);
+
+      return;
+    }
+
+    this.local.add(member.sid);
+
+    if (member.modes === "") this.#privileged.delete(member.sid);
+    else this.#privileged.add(member.sid);
   }
 
   updateUser(sid: string, user: User): void {
@@ -86,6 +107,7 @@ export class Replica {
   remove(sid: string): void {
     this.#members.delete(sid);
     this.local.delete(sid);
+    this.#privileged.delete(sid);
 
     // The channel resets when it empties; a relay that stays linked must not serve the old topic or modes.
     if (this.#members.size === 0) {
@@ -111,7 +133,11 @@ export class Replica {
     return [...this.local].flatMap((sid) => this.#members.get(sid) ?? []);
   }
 
-  view(): ChannelView {
-    return { name: this.name, seq: this.seq, topic: this.topic, members: [...this.#members.values()], modes: this.modes };
+  // The channel as `viewer` (a sid) may list it; without names, no members at all.
+  view(viewer?: string, names = true): ChannelView {
+    const all = names ? [...this.#members.values()] : [];
+    const members = viewer === undefined ? all : visibleMembers(all, this.modes, viewer);
+
+    return { name: this.name, seq: this.seq, topic: this.topic, members, modes: this.modes };
   }
 }

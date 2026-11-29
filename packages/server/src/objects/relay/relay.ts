@@ -5,7 +5,7 @@ import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
 import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/version.ts";
 import type { NetworkEvent } from "../../wire/events.ts";
-import type { Counts, ListEntry, RelayFrame, RequestKind, SessionFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, type Counts, type ListEntry, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
 import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
@@ -32,7 +32,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     name: this.name,
     open: async (folded) => {
       const response = await this.env.CHANNEL.getByName(folded).fetch("https://channel/link", {
-        headers: { Upgrade: "websocket", "X-Relay": this.name, [VERSION_HEADER]: versionTag(this.env.VERSION) },
+        headers: { Upgrade: "websocket", "X-Relay": this.name, [VERSION_HEADER]: versionTag(this.env.VERSION), [BATCH_HEADER]: "1" },
       });
 
       if (response.webSocket === null) throw new Error(`channel ${folded} refused the link: ${response.status}`);
@@ -40,6 +40,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
       return response.webSocket;
     },
     deliver: this.deliver.bind(this),
+    has: this.has.bind(this),
   });
 
   readonly #load = new LoadReports(this.ctx, this.env, this.name);
@@ -152,6 +153,9 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
   override alarm(): void {
     this.#load.report(true);
+    this.links.sweep();
+
+    if (this.links.size > 0) this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 10_000));
   }
 
   // RPC from Nick objects: a MONITOR notice for local watchers. Returns the sids no longer here.

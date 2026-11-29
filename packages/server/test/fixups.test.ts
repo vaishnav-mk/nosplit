@@ -49,7 +49,7 @@ describe("004", () => {
     const client = new TestNetwork().connect();
     const lines = await send(client, "NICK alice", "USER alice 0 * :Alice A");
 
-    expect(lines[3]).toBe(":irc.test 004 alice irc.test test-0 iow CIbeiklmnopstv Ibeklov");
+    expect(lines[3]).toBe(":irc.test 004 alice irc.test test-0 iow CIbeiklmnopstuv Ibeklov");
   });
 });
 

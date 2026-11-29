@@ -5,16 +5,21 @@ import { log } from "../../shared/log.ts";
 import { redial, REQUEST_TIMEOUT_MS } from "../../shared/version.ts";
 import type { ChannelFrame, LinkFrame, RelayFrame } from "../../wire/frames.ts";
 import type { ChannelOp, OpReply } from "../../wire/ops.ts";
+import { relink, sweepOrphans } from "./relink.ts";
 import { Replica } from "./replica.ts";
 
 const RELINK_DELAY_MS = 1000;
 const decoder = new TextDecoder();
 
+export type LinkSocket = Pick<WebSocket, "accept" | "send" | "close" | "addEventListener">;
+
 export interface LinkHost {
   readonly name: string;
   // An unaccepted WebSocket to the channel object named `folded`.
-  open(folded: string): Promise<WebSocket>;
+  open(folded: string): Promise<LinkSocket>;
   deliver(sids: Iterable<string>, frame: RelayFrame): void;
+  // The session is still connected here.
+  has(sid: string): boolean;
 }
 
 interface Pending {
@@ -23,7 +28,7 @@ interface Pending {
 }
 
 interface ChannelLink {
-  readonly ready: Promise<WebSocket>;
+  readonly ready: Promise<LinkSocket>;
   replica: Replica | null;
   readonly pending: Map<number, Pending>;
 }
@@ -32,6 +37,7 @@ interface ChannelLink {
 export class ChannelLinks {
   readonly #host: LinkHost;
   readonly #links = new Map<string, ChannelLink>();
+  #suspects: ReadonlySet<string> = new Set();
   #id = 0;
 
   constructor(host: LinkHost) {
@@ -54,7 +60,12 @@ export class ChannelLinks {
     return this.#links.size;
   }
 
-  async op(channel: string, sid: string, op: ChannelOp): Promise<OpReply> {
+  // From the relay's alarm: quit members whose sessions are gone (relink.ts).
+  sweep(): void {
+    this.#suspects = sweepOrphans(this, this.#host, this.#links.entries().flatMap(([folded, link]) => (link.replica === null ? [] : [[folded, link.replica] as const])), this.#suspects);
+  }
+
+  async op(channel: string, sid: string, op: ChannelOp, names = true): Promise<OpReply> {
     const link = this.#ensure(fold(channel));
     const ws = await link.ready;
 
@@ -69,23 +80,19 @@ export class ChannelLinks {
         reject(new Error(`channel ${channel} op ${op.kind} timed out`));
       }, REQUEST_TIMEOUT_MS);
 
-      link.pending.set(frame.id, {
-        resolve: (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
+      const settled = <T>(settle: (value: T) => void) => (value: T): void => {
+        clearTimeout(timer);
+        settle(value);
+      };
+
+      link.pending.set(frame.id, { resolve: settled(resolve), reject: settled(reject) });
       ws.send(JSON.stringify(frame));
     });
 
     if (reply.ok && op.kind === "attach") link.replica?.adopt(sid);
 
     // The join's events came first on this link, so the replica already shows the new member.
-    if (reply.ok && op.kind === "join") return { ...reply, view: link.replica?.view() };
+    if (reply.ok && op.kind === "join") return { ...reply, view: link.replica?.view(sid, names) };
 
     return reply;
   }
@@ -108,14 +115,23 @@ export class ChannelLinks {
     return link;
   }
 
-  async #connect(folded: string, pending: Map<number, Pending>): Promise<WebSocket> {
+  async #connect(folded: string, pending: Map<number, Pending>): Promise<LinkSocket> {
     const ws = await redial(() => this.#host.open(folded));
 
     ws.addEventListener("message", (message) => {
       const frame: ChannelFrame = JSON.parse(message.data instanceof ArrayBuffer ? decoder.decode(message.data) : message.data);
       const link = this.#links.get(folded);
 
-      if (link !== undefined) this.#onFrame(link, frame);
+      if (link === undefined) return;
+
+      this.#onFrame(link, frame);
+      // After the op's continuation (attach adopts its member there): an idle link keeps this relay awake for nothing.
+      setTimeout(() => {
+        if (link.replica?.local.size === 0 && link.pending.size === 0 && this.#links.get(folded) === link) {
+          this.#links.delete(folded);
+          closeQuietly(ws, 1000, "no members on this relay");
+        }
+      }, 0);
     });
     ws.addEventListener("close", (event) => {
       closeQuietly(ws, event.code);
@@ -127,6 +143,12 @@ export class ChannelLinks {
   }
 
   #onFrame(link: ChannelLink, frame: ChannelFrame): void {
+    if (frame.t === "batch") {
+      for (const inner of frame.frames) this.#onFrame(link, inner);
+
+      return;
+    }
+
     if (frame.t === "snapshot") {
       link.replica = new Replica(frame.view, this.#host.name);
 
@@ -149,7 +171,7 @@ export class ChannelLinks {
     this.#host.deliver(targets, { t: "event", channel: replica.name, seq: frame.item.seq, event: frame.item.event });
   }
 
-  // The channel went away (deploy, restart): relink and reattach our members so they never left.
+  // The channel went away (deploy, restart, overload): relink.ts reattaches our members.
   #onClose(folded: string, pending: Map<number, Pending>): void {
     const link = this.#links.get(folded);
 
@@ -168,18 +190,6 @@ export class ChannelLinks {
 
     if (replica === null || members.length === 0) return;
 
-    setTimeout(() => {
-      for (const member of members) {
-        this.op(folded, member.sid, { kind: "attach", user: member.user, seq: replica.seq })
-          .then((reply) => {
-            if (!reply.ok) return;
-
-            for (const item of reply.replay) {
-              this.#host.deliver([member.sid], { t: "event", channel: replica.name, seq: item.seq, event: item.event });
-            }
-          })
-          .catch((error: Error) => log("reattach_failed", { relay: this.#host.name, channel: folded, sid: member.sid, error: error.message }));
-      }
-    }, RELINK_DELAY_MS);
+    setTimeout(() => relink(this, this.#host, folded, replica), RELINK_DELAY_MS);
   }
 }

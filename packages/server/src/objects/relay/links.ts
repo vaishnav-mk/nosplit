@@ -2,6 +2,7 @@ import { fold } from "@nosplit/protocol";
 
 import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
+import { redial, REQUEST_TIMEOUT_MS } from "../../shared/version.ts";
 import type { ChannelFrame, LinkFrame, RelayFrame } from "../../wire/frames.ts";
 import type { ChannelOp, OpReply } from "../../wire/ops.ts";
 import { Replica } from "./replica.ts";
@@ -62,11 +63,29 @@ export class ChannelLinks {
     const frame: LinkFrame = { t: "op", id: this.#id, sid, op };
 
     const reply = await new Promise<OpReply>((resolve, reject) => {
-      link.pending.set(frame.id, { resolve, reject });
+      // A channel on old code throws on an op kind it doesn't know and never replies.
+      const timer = setTimeout(() => {
+        link.pending.delete(frame.id);
+        reject(new Error(`channel ${channel} op ${op.kind} timed out`));
+      }, REQUEST_TIMEOUT_MS);
+
+      link.pending.set(frame.id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
       ws.send(JSON.stringify(frame));
     });
 
     if (reply.ok && op.kind === "attach") link.replica?.adopt(sid);
+
+    // The join's events came first on this link, so the replica already shows the new member.
+    if (reply.ok && op.kind === "join") return { ...reply, view: link.replica?.view() };
 
     return reply;
   }
@@ -90,7 +109,7 @@ export class ChannelLinks {
   }
 
   async #connect(folded: string, pending: Map<number, Pending>): Promise<WebSocket> {
-    const ws = await this.#host.open(folded);
+    const ws = await redial(() => this.#host.open(folded));
 
     ws.addEventListener("message", (message) => {
       const frame: ChannelFrame = JSON.parse(message.data instanceof ArrayBuffer ? decoder.decode(message.data) : message.data);

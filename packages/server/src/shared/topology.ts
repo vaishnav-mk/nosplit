@@ -22,7 +22,7 @@ export function regionOfGroup(group: string): Region | null {
 }
 
 export function relayMembers(region: Region, count: number): readonly TopologyMemberInput[] {
-  return Array.from({ length: count }, (_, index) => ({ id: relayName(region, index), state: "active" as const }));
+  return Array.from({ length: count }, (_, index) => ({ id: relayName(region, index), state: "active" as const, locationHint: region }));
 }
 
 // FNV-1a: a stable spread of session ids over relays.

@@ -2,11 +2,12 @@ import { fold } from "@nosplit/protocol";
 
 const encoder = new TextEncoder();
 
-function authorized(request: Request, token: string): boolean {
-  const given = encoder.encode(request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "");
-  const expected = encoder.encode(token);
+// Constant-time; an unset or empty secret matches nothing.
+export function sameToken(given: string | null, token: string | undefined): boolean {
+  const offered = encoder.encode(given ?? "");
+  const expected = encoder.encode(token ?? "");
 
-  return token !== "" && given.length === expected.length && crypto.subtle.timingSafeEqual(given, expected);
+  return expected.length > 0 && offered.length === expected.length && crypto.subtle.timingSafeEqual(offered, expected);
 }
 
 // GET /api/stats; GET /api/debug/<object>/<name> and POST .../restart (relay, channel) behind DEBUG_TOKEN.
@@ -19,7 +20,7 @@ export async function api(request: Request, env: Env): Promise<Response> {
 
   if (route !== "debug") return new Response("not found", { status: 404 });
 
-  if (!authorized(request, env.DEBUG_TOKEN)) return new Response("unauthorized", { status: 401 });
+  if (!sameToken(request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null, env.DEBUG_TOKEN)) return new Response("unauthorized", { status: 401 });
 
   if (restart && (object === "relay" || object === "channel")) {
     const stub = object === "relay" ? env.RELAY.getByName(name) : env.CHANNEL.getByName(fold(name));

@@ -3,24 +3,27 @@ import { DurableObject } from "cloudflare:workers";
 
 import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
-import type { ChannelView, ChatEvent } from "../../wire/events.ts";
-import type { Counts, RelayFrame, RequestKind, SessionFrame } from "../../wire/frames.ts";
+import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/version.ts";
+import type { NetworkEvent } from "../../wire/events.ts";
+import type { Counts, ListEntry, RelayFrame, RequestKind, SessionFrame } from "../../wire/frames.ts";
+import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
+import { Cached } from "./cached.ts";
+import { relayDebug, type RelayDebug } from "./debug.ts";
 import { HANDLERS, quitSession, type Attachment, type Handler, type RelayCore } from "./handlers.ts";
 import { ChannelLinks } from "./links.ts";
-import { Routes } from "./routes.ts";
+import { LoadReports } from "./load.ts";
+import { profileOf } from "./queries.ts";
+import { Routes, stillHolds } from "./routes.ts";
 
-const REPORT_EVERY_MS = 30_000;
+// Requests slower than this are logged with their kind, to find round trips worth cutting.
+const SLOW_REQUEST_MS = 500;
 const COUNTS_TTL_MS = 30_000;
+const LIST_CACHE_FROM = 100;
+const LIST_TTL_MS = 10_000;
 const decoder = new TextDecoder();
-
-export interface RelayDebug {
-  readonly name: string;
-  readonly sessions: readonly Attachment[];
-  readonly channels: readonly ChannelView[];
-}
 
 // A session's proxy to the network: sessions dial in (hibernatable), channels are dialled out.
 export class Relay extends DurableObject<Env> implements RelayCore {
@@ -29,7 +32,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     name: this.name,
     open: async (folded) => {
       const response = await this.env.CHANNEL.getByName(folded).fetch("https://channel/link", {
-        headers: { Upgrade: "websocket", "X-Relay": this.name },
+        headers: { Upgrade: "websocket", "X-Relay": this.name, [VERSION_HEADER]: versionTag(this.env.VERSION) },
       });
 
       if (response.webSocket === null) throw new Error(`channel ${folded} refused the link: ${response.status}`);
@@ -39,8 +42,11 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     deliver: this.deliver.bind(this),
   });
 
-  #reportedAt = 0;
-  #counts: { readonly value: Counts; readonly at: number } | null = null;
+  readonly #load = new LoadReports(this.ctx, this.env, this.name);
+  readonly report = this.#load.report.bind(this.#load);
+  readonly #counts = new Cached<Counts>(() => COUNTS_TTL_MS);
+  // A small LIST is cheap and tests expect it exact; a big one is the expensive Directory read, and 10 s stale is invisible.
+  readonly #list = new Cached<readonly ListEntry[]>((entries) => (entries.length >= LIST_CACHE_FROM ? LIST_TTL_MS : 0));
 
   get name(): string {
     return this.ctx.id.name ?? "relay:unnamed";
@@ -51,10 +57,13 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
     if (request.headers.get("Upgrade") !== "websocket" || sid === "") return new Response("expected a session", { status: 426 });
 
+    restartIfOutdated(this.ctx, this.env.VERSION, request.headers.get(VERSION_HEADER), this.name);
+
     const { 0: client, 1: server } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(server, [sid]);
     server.serializeAttachment({ sid, nick: null } satisfies Attachment);
+    this.report();
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -66,7 +75,11 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     const handler = HANDLERS[frame.kind] as Handler<RequestKind>;
 
     try {
+      const started = Date.now();
       const body = await handler(this, attachment.sid, frame.body);
+      const ms = Date.now() - started;
+
+      if (ms >= SLOW_REQUEST_MS) log("request_slow", { sid: attachment.sid, relay: this.name, kind: frame.kind, ms });
 
       ws.send(JSON.stringify({ t: "reply", id: frame.id, body } satisfies RelayFrame));
     } catch (error) {
@@ -117,53 +130,58 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     return this.env.CHANNEL.getByName(fold(name));
   }
 
+  get bindings(): Env {
+    return this.env;
+  }
+
   get directory(): DurableObjectStub<Directory> {
     return this.env.DIRECTORY.getByName("directory");
   }
 
-  async counts(): Promise<Counts> {
-    if (this.#counts !== null && Date.now() - this.#counts.at < COUNTS_TTL_MS) return this.#counts.value;
+  counts(): Promise<Counts> {
+    return this.#counts.get(async () => {
+      const [users, channels] = await Promise.all([this.env.POOL.getByName("pool").users(), this.directory.count()]);
 
-    const [users, channels] = await Promise.all([this.env.POOL.getByName("pool").users(), this.directory.count()]);
-
-    this.#counts = { value: { users, channels }, at: Date.now() };
-
-    return this.#counts.value;
+      return { users, channels };
+    }, Date.now());
   }
 
-  // Load reports feed Pool scaling and LUSERS. An alarm repeats them while anyone is connected.
-  report(): void {
-    if (Date.now() - this.#reportedAt < REPORT_EVERY_MS) return;
-
-    this.#reportedAt = Date.now();
-
-    const sessions = this.ctx.getWebSockets().length;
-
-    const reported = this.env.POOL.getByName("pool")
-      .report(this.name, sessions)
-      .catch((error) => log("report_failed", { relay: this.name, error: String(error) }));
-
-    const scheduled = sessions > 0 ? this.ctx.storage.setAlarm(Date.now() + REPORT_EVERY_MS) : Promise.resolve();
-
-    this.ctx.waitUntil(Promise.all([reported, scheduled]));
+  list(): Promise<readonly ListEntry[]> {
+    return this.#list.get(() => this.directory.list(), Date.now());
   }
 
   override alarm(): void {
-    this.#reportedAt = 0;
-    this.report();
+    this.#load.report(true);
   }
 
-  // RPC from other relays: a DM for one of our sessions. False when the session isn't here.
-  deliverTo(sid: string, event: ChatEvent): boolean {
-    if (this.ctx.getWebSockets(sid).length === 0) return false;
+  // RPC from Nick objects: a MONITOR notice for local watchers. Returns the sids no longer here.
+  notify(sids: readonly string[], event: NetworkEvent): readonly string[] {
+    return sids.filter((sid) => !this.deliverTo(sid, event));
+  }
+
+  // RPC from other relays: a DM (or KILL) for one of our sessions. False when it isn't here or no longer holds `nick`.
+  deliverTo(sid: string, event: NetworkEvent, nick?: string): boolean {
+    if (!stillHolds(this.attachment(sid)?.nick, nick)) return false;
 
     this.deliver([sid], { t: "event", channel: null, seq: 0, event });
 
     return true;
   }
 
+  // RPC from other relays: WALLOPS for every local session; sessions without +w drop it.
+  broadcast(event: NetworkEvent): void {
+    const data = JSON.stringify({ t: "event", channel: null, seq: 0, event } satisfies RelayFrame);
+
+    for (const ws of this.ctx.getWebSockets()) ws.send(data);
+  }
+
   has(sid: string): boolean {
     return this.ctx.getWebSockets(sid).length > 0;
+  }
+
+  // RPC from other relays: WHOIS details for one of our sessions.
+  profile(sid: string): SessionProfile | null {
+    return profileOf(this, sid);
   }
 
   // Debug: restart this object, dropping every socket, to exercise reattach.
@@ -172,11 +190,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
     this.ctx.abort("debug restart");
   }
 
-  debug(): RelayDebug {
-    const sessions: Attachment[] = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment());
-    const channels = sessions.flatMap((session) => this.links.channelsOf(session.sid));
-    const views = [...new Set(channels)].flatMap((name) => this.links.replica(name)?.view() ?? []);
-
-    return { name: this.name, sessions, channels: views };
+  debug(): Promise<RelayDebug> {
+    return relayDebug({ name: this.name, sockets: this.ctx.getWebSockets(), links: this.links, version: this.env.VERSION });
   }
 }

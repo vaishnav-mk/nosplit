@@ -4,8 +4,8 @@ import { DurabilityTopology, type TopologySnapshot } from "durability/experiment
 
 import { log } from "../../shared/log.ts";
 import { REGIONS, type Region } from "../../shared/regions.ts";
-import { relayGroup, relayMembers, SEED_RELAYS, topologyKey } from "../../shared/topology.ts";
-import { relaysNeeded } from "./scale.ts";
+import { relayGroup, topologyKey } from "../../shared/topology.ts";
+import { planRelays } from "./scale.ts";
 
 // A relay's report older than this no longer counts towards users.
 const STALE_MS = 120_000;
@@ -46,20 +46,26 @@ export class Pool extends DurableObject<Env> {
 
   async #scale(region: Region): Promise<void> {
     const group = relayGroup(region);
-    const current = this.#topology.snapshot(group)?.members.length ?? 0;
+    const current = this.#topology.snapshot(group)?.members ?? [];
+    const fresh = Date.now() - STALE_MS;
+    const loads = new Map(this.#loads().flatMap((load) => (load.at > fresh && load.relay.startsWith(`relay:${region}:`) ? [[load.relay, load.sessions] as const] : [])));
+    const members = planRelays(region, current.length, loads);
+    const states = new Map(current.map((member) => [member.id, member.state]));
+    const unchanged = members.length === current.length && members.every((member) => states.get(member.id) === member.state);
+
+    if (unchanged) return;
+
+    const { published } = await this.#topology.update(group, () => ({ members }));
+    const draining = members.filter((member) => member.state === "draining").length;
+
+    log("pool_scaled", { relay: group, from: current.length, to: members.length, draining, sessions: loads.values().reduce((a, b) => a + b, 0), published });
+  }
+
+  // Relays with a fresh report, for WALLOPS: every relay that has sessions reports within STALE_MS.
+  relays(): readonly string[] {
     const fresh = Date.now() - STALE_MS;
 
-    const sessions = this.#loads()
-      .filter((load) => load.at > fresh && load.relay.startsWith(`relay:${region}:`))
-      .reduce((sum, load) => sum + load.sessions, 0);
-
-    const needed = relaysNeeded(Math.max(current, SEED_RELAYS), sessions);
-
-    if (needed === current) return;
-
-    const { published } = await this.#topology.update(group, () => ({ members: relayMembers(region, needed) }));
-
-    log("pool_scaled", { relay: group, from: current, to: needed, sessions, published });
+    return this.#loads().flatMap((load) => (load.at > fresh && load.sessions > 0 ? [load.relay] : []));
   }
 
   users(): number {

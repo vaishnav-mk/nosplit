@@ -32,3 +32,11 @@ export class Routes {
     this.#cache.delete(fold(nick));
   }
 }
+
+// Whether a session (holding `held`, undefined when it isn't here) should get a DM routed to `nick`.
+// A cached route can outlive a nick change, so a DM only lands on the session that still holds the nick.
+export function stillHolds(held: string | null | undefined, nick: string | undefined): boolean {
+  if (held === undefined) return false;
+
+  return nick === undefined || (held !== null && fold(held) === fold(nick));
+}

@@ -16,6 +16,11 @@ for (const [colo, entry] of Object.entries(colos)) {
   if (region !== undefined) REGION_OF.set(colo, region);
 }
 
+// A region name from an untrusted header, or null.
+export function parseRegion(value: string | null): Region | null {
+  return BY_NAME.get(value ?? "") ?? null;
+}
+
 export function regionOf(colo: string | null): Region {
   return REGION_OF.get(colo ?? "") ?? FALLBACK;
 }

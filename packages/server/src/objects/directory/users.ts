@@ -2,10 +2,10 @@ import { fold } from "@nosplit/protocol";
 import type { DurableMigrations } from "durability";
 
 import type { NickOwner } from "../../wire/frames.ts";
-import type { Lusers } from "../../wire/queries.ts";
+import type { Lusers, UserCounts } from "../../wire/queries.ts";
 import { matchesWho } from "./match.ts";
 
-// shortcut: one row per held nick in the singleton Directory; shard it when registrations pass ~1,000/s.
+// One row per held nick, in the user shard named by shards.ts.
 export const USERS_MIGRATIONS: DurableMigrations = [
   {
     name: "0002_users",
@@ -41,10 +41,6 @@ export function putUser(sql: SqlStorage, owner: NickOwner): void {
     modes.includes("i") ? 1 : 0,
     modes.includes("o") ? 1 : 0,
   );
-
-  const users = count(sql, "registered = 1");
-
-  sql.exec("INSERT INTO stats (key, value) VALUES ('max', ?) ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)", users);
 }
 
 export function dropUser(sql: SqlStorage, nick: string, sid: string): void {
@@ -65,6 +61,23 @@ export function whoUsers(sql: SqlStorage, mask: string): NickOwner[] {
   return [...bySid.values()];
 }
 
+export function userCounts(sql: SqlStorage): UserCounts {
+  return {
+    users: count(sql, "registered = 1"),
+    invisible: count(sql, "registered = 1 AND invisible = 1"),
+    unregistered: count(sql, "registered = 0 AND sid NOT IN (SELECT sid FROM users WHERE registered = 1)"),
+    opers: count(sql, "registered = 1 AND oper = 1"),
+  };
+}
+
+// The highest user count LUSERS has seen, raised to `users` if that is higher.
+export function peak(sql: SqlStorage, users: number): number {
+  sql.exec("INSERT INTO stats (key, value) VALUES ('max', ?) ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)", users);
+
+  return sql.exec<{ value: number }>("SELECT value FROM stats WHERE key = 'max'").one().value;
+}
+
+// Before the shards: the singleton's own table. Kept for relays still on that code during a deploy.
 export function lusers(sql: SqlStorage, channels: number): Lusers {
   const users = count(sql, "registered = 1");
   const max = sql.exec<{ value: number }>("SELECT value FROM stats WHERE key = 'max'").toArray()[0]?.value ?? users;

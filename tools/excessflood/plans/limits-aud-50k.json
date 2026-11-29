@@ -1,0 +1,35 @@
+{
+ "label": "limits-aud-50k",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 50000,
+ "botsPerSwarm": 25,
+ "regions": [
+  "wnam",
+  "enam",
+  "weur",
+  "eeur",
+  "apac",
+  "oc"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 28800,
+ "channels": {
+  "smallSize": 0,
+  "big": 1,
+  "bigEvery": 1,
+  "name": "aud2"
+ },
+ "rate": {
+  "small": 0,
+  "big": 2e-05
+ },
+ "warmupS": 780,
+ "durationS": 180,
+ "drainS": 15,
+ "rateSteps": [
+  1,
+  10,
+  50
+ ]
+}

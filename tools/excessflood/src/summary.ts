@@ -1,5 +1,5 @@
 import { histogram, mergeWire, quantiles, type Histogram, type Quantiles } from "./histogram.ts";
-import type { Counts, Phase, SwarmStats, Timing } from "./stats.ts";
+import { DM, PHASE_ORDER, type Counts, type Phase, type SwarmStats, type Timing } from "./stats.ts";
 
 export interface RegionRow {
   readonly region: string;
@@ -38,6 +38,7 @@ export interface Summary {
   readonly joined: number;
   readonly sent: number;
   readonly received: number;
+  readonly presence: number;
   readonly expected: number;
   readonly loss: number;
   readonly errorRate: number;
@@ -58,8 +59,6 @@ export interface RunHead {
   readonly startAt: number;
   readonly now: number;
 }
-
-const PHASE_ORDER: readonly Phase[] = ["connecting", "sending", "draining", "done", "stopped"];
 
 function addCounts(into: Map<string, number>, counts: Counts): void {
   for (const { key, n } of counts) into.set(key, (into.get(key) ?? 0) + n);
@@ -108,10 +107,11 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
 
     const entry = regions.get(s.region) ?? { row: { region: s.region, colos: "", swarms: 0, bots: 0, open: 0, registered: 0, joined: 0, sent: 0, received: 0 }, colos: new Set<string>() };
     const r = entry.row;
-    entry.colos.add(s.colo);
+
+    for (const colo of s.colo.split(",")) entry.colos.add(colo);
     regions.set(s.region, {
       colos: entry.colos,
-      row: { ...r, swarms: r.swarms + 1, bots: r.bots + s.bots, open: r.open + s.open, registered: r.registered + s.registered, joined: r.joined + s.joined, sent: r.sent + s.sent, received: r.received + s.received },
+      row: { ...r, swarms: r.swarms + s.swarms, bots: r.bots + s.bots, open: r.open + s.open, registered: r.registered + s.registered, joined: r.joined + s.joined, sent: r.sent + s.sent, received: r.received + s.received },
     });
   }
 
@@ -119,7 +119,7 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
   const total = (key: "bots" | "open" | "registered" | "joined" | "sent" | "received") => rows.reduce((n, r) => n + r[key], 0);
   let expected = 0;
 
-  for (const [channel, sent] of sentBy) expected += sent * Math.max(0, (members.get(channel) ?? 0) - 1);
+  for (const [channel, sent] of sentBy) expected += channel === DM ? sent : sent * Math.max(0, (members.get(channel) ?? 0) - 1);
   const received = total("received");
   const bots = total("bots");
   const faults = [...errors.values(), ...disconnects.values()].reduce((a, b) => a + b, 0);
@@ -130,13 +130,14 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
     phase,
     elapsedS: Math.round((head.now - head.startAt) / 1000),
     swarms: head.swarms,
-    swarmsUp: stats.length,
+    swarmsUp: stats.reduce((n, s) => n + s.swarms, 0),
     bots,
     open: total("open"),
     registered: total("registered"),
     joined: total("joined"),
     sent: total("sent"),
     received,
+    presence: stats.reduce((n, s) => n + s.presence, 0),
     expected,
     loss: expected === 0 ? 0 : Math.max(0, 1 - received / expected),
     errorRate: bots === 0 ? 0 : faults / bots,

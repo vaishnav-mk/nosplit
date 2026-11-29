@@ -1,0 +1,30 @@
+{
+ "label": "limits-big-10k",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 10000,
+ "botsPerSwarm": 25,
+ "regions": [
+  "wnam",
+  "enam",
+  "weur",
+  "eeur",
+  "apac",
+  "oc"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 12000,
+ "channels": {
+  "smallSize": 0,
+  "big": 1,
+  "bigEvery": 1,
+  "name": "big10k"
+ },
+ "rate": {
+  "small": 0,
+  "big": 0.0001
+ },
+ "warmupS": 360,
+ "durationS": 120,
+ "drainS": 10
+}

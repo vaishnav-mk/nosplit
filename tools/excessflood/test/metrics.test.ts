@@ -41,7 +41,7 @@ function swarm(index: number, region: string, fill: (r: Recorder) => void): Swar
   const r = new Recorder();
   fill(r);
 
-  return r.snapshot({ swarm: index, region, colo: "XXX", phase: "sending", bots: 2 });
+  return r.snapshot({ swarm: index, swarms: 1, region, colo: "XXX", phase: "sending", bots: 2 });
 }
 
 describe("summarize", () => {
@@ -79,6 +79,11 @@ describe("summarize", () => {
     expect(s.phase).toBe("done");
     expect(s.errors).toEqual([{ key: "swarm:lost", n: 1 }]);
     expect(summarize(head, [], []).phase).toBe("connecting");
+  });
+
+  it("expects one delivery per DM", () => {
+    const s = summarize(head, [swarm(0, "weur", (r) => [r.message("@dm"), r.message("@dm"), r.delivered("weur>weur", 5)])], []);
+    expect([s.expected, s.received]).toEqual([2, 1]);
   });
 
   it("caps distinct error reasons", () => {

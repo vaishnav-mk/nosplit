@@ -1,15 +1,20 @@
 import { parse, parseSource } from "@nosplit/protocol";
 import type { BotSpec, Region } from "./plan.ts";
-import type { Recorder } from "./stats.ts";
+import { DM, type Recorder } from "./stats.ts";
 
 export interface Link {
   send(line: string): void;
   close(): void;
 }
 
-export interface BotRates {
+// Messages per second per bot by kind, and whether delivery latency is keyed by channel too.
+export interface BotConfig {
   readonly small: number;
   readonly big: number;
+  readonly dm: number;
+  readonly byChannel: boolean;
+  // Rate multipliers over equal parts of the send window (plan.rateSteps).
+  readonly steps: readonly number[];
 }
 
 const WANTED_CAPS = ["echo-message", "draft/no-implicit-names"];
@@ -26,7 +31,10 @@ export class Bot {
   private welcomedAt = 0;
   private nextSmall = Infinity;
   private nextBig = Infinity;
+  private nextDm = Infinity;
   private bigTurn = 0;
+  private dmTurn = 0;
+  private step = "";
   private seq = 0;
   link: Link | null = null;
   quitting = false;
@@ -34,7 +42,7 @@ export class Bot {
   constructor(
     readonly spec: BotSpec,
     private readonly region: Region,
-    private readonly rates: BotRates,
+    private readonly rates: BotConfig,
     private readonly stats: Recorder,
   ) {
     this.nick = spec.nick;
@@ -102,8 +110,11 @@ export class Bot {
         return this.stats.error(`numeric:${msg.command}`);
       case "JOIN":
         return this.joined(parseSource(msg.source ?? "")?.nick ?? "", p0, now);
+      case "PART":
+      case "QUIT":
+        return void this.stats.presence++;
       case "PRIVMSG":
-        return this.privmsg(parseSource(msg.source ?? "")?.nick ?? "", p1, now);
+        return this.privmsg(parseSource(msg.source ?? "")?.nick ?? "", p0, p1, now);
       case "ERROR":
         return this.stats.error(`ERROR ${p0}`);
       case "FAIL":
@@ -115,26 +126,34 @@ export class Bot {
 
   tick(now: number, sendFrom: number, sendUntil: number): void {
     if (this.state !== "joined" || this.link === null || now < sendFrom || now >= sendUntil) return;
+    const { steps } = this.rates;
+    const x = steps[Math.floor(((now - sendFrom) * steps.length) / (sendUntil - sendFrom))] ?? 1;
+    const step = steps.length > 1 ? ` x${x}` : "";
 
-    if (this.nextSmall === Infinity && this.nextBig === Infinity) {
-      this.nextSmall = this.rates.small > 0 ? now + Math.random() * (1000 / this.rates.small) : Infinity;
-      this.nextBig = this.rates.big > 0 && this.spec.big.length > 0 ? now + Math.random() * (1000 / this.rates.big) : Infinity;
+    // A new step reschedules from now: at a low per-bot rate the next send could be hours away at the old rate.
+    if (step !== this.step || (this.nextSmall === Infinity && this.nextBig === Infinity && this.nextDm === Infinity)) {
+      const first = (rate: number, any: boolean): number => (rate > 0 && any ? now + Math.random() * (1000 / (rate * x)) : Infinity);
+
+      this.step = step;
+      this.nextSmall = first(this.rates.small, this.spec.small !== null);
+      this.nextBig = first(this.rates.big, this.spec.big.length > 0);
+      this.nextDm = first(this.rates.dm, this.spec.dm.length > 0);
     }
 
-    for (; this.nextSmall <= now; this.nextSmall += 1000 / this.rates.small) this.say(this.link, this.spec.small, now);
+    for (; this.nextSmall <= now; this.nextSmall += 1000 / (this.rates.small * x)) this.say(this.link, this.spec.small ?? "", now);
 
-    for (; this.nextBig <= now; this.nextBig += 1000 / this.rates.big) {
-      this.say(this.link, this.spec.big[this.bigTurn++ % this.spec.big.length] ?? this.spec.small, now);
-    }
+    for (; this.nextBig <= now; this.nextBig += 1000 / (this.rates.big * x)) this.say(this.link, this.spec.big[this.bigTurn++ % this.spec.big.length] ?? "", now);
+
+    for (; this.nextDm <= now; this.nextDm += 1000 / (this.rates.dm * x)) this.say(this.link, this.spec.dm[this.dmTurn++ % this.spec.dm.length] ?? "", now);
   }
 
   private channels(): string[] {
-    return [this.spec.small, ...this.spec.big];
+    return this.spec.small === null ? [...this.spec.big] : [this.spec.small, ...this.spec.big];
   }
 
   private say(link: Link, channel: string, now: number): void {
-    link.send(`PRIVMSG ${channel} :${PREFIX}${now} ${this.region} ${this.nick}.${this.seq++}`);
-    this.stats.message(channel);
+    link.send(`PRIVMSG ${channel} :${PREFIX}${now} ${this.region} ${this.nick}.${this.seq++}${this.step}`);
+    this.stats.message(channel.startsWith("#") ? channel : DM);
   }
 
   private cap(link: Link, sub: string, list: string, more: boolean): void {
@@ -151,7 +170,7 @@ export class Bot {
   }
 
   private joined(who: string, channel: string, now: number): void {
-    if (who.toLowerCase() !== this.nick.toLowerCase()) return;
+    if (who.toLowerCase() !== this.nick.toLowerCase()) return void this.stats.presence++;
     const name = [...this.pending].find((c) => c.toLowerCase() === channel.toLowerCase());
 
     if (name === undefined) return;
@@ -165,14 +184,16 @@ export class Bot {
     this.stats.time("join", now - this.welcomedAt);
   }
 
-  private privmsg(from: string, text: string, now: number): void {
+  private privmsg(from: string, target: string, text: string, now: number): void {
     if (!text.startsWith(PREFIX)) return;
-    const [sentAt = "", senderRegion = ""] = text.slice(PREFIX.length).split(" ");
+    const [sentAt = "", senderRegion = "", , step] = text.slice(PREFIX.length).split(" ");
     const latency = now - Number(sentAt);
 
     if (Number.isNaN(latency)) return;
 
     if (from.toLowerCase() === this.nick.toLowerCase()) return this.stats.time("echo", latency);
-    this.stats.delivered(`${senderRegion}>${this.region}`, latency);
+    const pair = `${step === undefined ? "" : `${step} `}${senderRegion}>${this.region}`;
+
+    this.stats.delivered(this.rates.byChannel ? `${target.startsWith("#") ? target : DM} ${pair}` : pair, latency);
   }
 }

@@ -22,8 +22,8 @@ export class Swarm extends DurableObject<Env> {
     this.when = schedule(order);
     this.recorder = new Recorder();
     this.phase = "connecting";
-    const rates = order.plan.rate;
-    this.bots = Array.from({ length: order.botCount }, (_, i) => new Bot(botSpec(order.plan, order.tag, order.firstBot + i), order.region, { small: rates.small, big: rates.big ?? 0 }, this.recorder));
+    const config = { ...order.plan.rate, byChannel: order.plan.latencyByChannel, steps: order.plan.rateSteps };
+    this.bots = Array.from({ length: order.botCount }, (_, i) => new Bot(botSpec(order.plan, order.tag, order.firstBot + i), order.region, config, this.recorder));
     this.timer = setInterval(() => this.tick(), TICK_MS);
     await this.ctx.storage.setAlarm(Date.now() + 10_000);
     void this.launch(order);
@@ -31,13 +31,16 @@ export class Swarm extends DurableObject<Env> {
 
   stats(): SwarmStats {
     const order = this.order;
-    const head = { swarm: order?.swarm ?? -1, region: order?.region ?? "?", colo: this.colo, phase: this.phase, bots: this.bots.length };
+
+    // An idle swarm is evicted soon after its run; the last snapshot outlives it.
+    if (order === null) return this.ctx.storage.kv.get<SwarmStats>("final") ?? this.recorder.snapshot({ swarm: -1, swarms: 1, region: "?", colo: "?", phase: "stopped", bots: 0 });
+    const head = { swarm: order?.swarm ?? -1, swarms: 1, region: order?.region ?? "?", colo: this.colo, phase: this.phase, bots: this.bots.length };
 
     return this.recorder.snapshot(head);
   }
 
   stop(): SwarmStats {
-    if (this.phase !== "done") this.halt("stopped");
+    if (this.phase !== "done" && this.order !== null) this.halt("stopped");
 
     return this.stats();
   }
@@ -49,7 +52,8 @@ export class Swarm extends DurableObject<Env> {
   private async launch(order: SwarmOrder): Promise<void> {
     const trace = await fetch("https://cloudflare.com/cdn-cgi/trace").then((r) => r.text(), () => "");
     this.colo = /colo=(\w+)/.exec(trace)?.[1] ?? "?";
-    await scheduler.wait(Math.max(0, order.startAt - Date.now()));
+    // A random first offset spreads every swarm's dials evenly over each dialEveryMs, instead of all at once.
+    await scheduler.wait(Math.max(0, order.startAt - Date.now()) + Math.random() * order.plan.dialEveryMs);
     const self = this.env.SWARM.get(this.ctx.id);
     const batch = order.plan.connectConcurrency;
 
@@ -96,7 +100,7 @@ export class Swarm extends DurableObject<Env> {
       if (ws === null) return this.recorder.error(`connect:http ${res.status}`);
       ws.accept();
       ws.addEventListener("message", (e) => bot.line(e.data instanceof ArrayBuffer ? decoder.decode(e.data) : e.data, Date.now()));
-      ws.addEventListener("close", (e) => bot.closed(`close:${e.code} ${e.reason}`));
+      ws.addEventListener("close", (e) => bot.closed(`close:${e.code} ${this.colo} ${e.reason}`));
       ws.addEventListener("error", (e) => bot.quitting || this.recorder.error(`ws:${e.message}`));
 
       const send = (line: string) => {
@@ -126,6 +130,8 @@ export class Swarm extends DurableObject<Env> {
   private halt(phase: Phase): void {
     if (this.timer !== undefined) clearInterval(this.timer);
     this.phase = phase;
+
+    if (this.order !== null) this.ctx.storage.kv.put("final", this.stats());
 
     for (const bot of this.bots) {
       bot.quitting = true;

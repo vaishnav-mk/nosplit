@@ -1,0 +1,31 @@
+{
+ "label": "limits-mx",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 600,
+ "botsPerSwarm": 25,
+ "regions": [
+  "wnam",
+  "enam",
+  "weur",
+  "eeur",
+  "apac",
+  "oc"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 2000,
+ "channels": {
+  "smallSize": 0,
+  "big": 6,
+  "bigEvery": 1,
+  "name": "mx"
+ },
+ "rate": {
+  "small": 0,
+  "big": 0.1
+ },
+ "latencyByChannel": true,
+ "warmupS": 90,
+ "durationS": 120,
+ "drainS": 10
+}

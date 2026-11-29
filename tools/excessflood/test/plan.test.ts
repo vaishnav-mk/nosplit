@@ -33,9 +33,10 @@ describe("plan", () => {
   });
 
   it("lays out small and big channels", () => {
-    expect(botSpec(plan, "abcd", 0)).toEqual({ nick: "xfabcd0", small: "#xf-abcd-s0", big: ["#xf-abcd-b0"] });
+    expect(botSpec(plan, "abcd", 0)).toEqual({ nick: "xfabcd0", small: "#xf-abcd-s0", big: ["#xf-abcd-b0"], dm: [] });
     expect(botSpec(plan, "abcd", 4).big).toEqual(["#xf-abcd-b1"]);
-    expect(botSpec(plan, "abcd", 12)).toEqual({ nick: "xfabcdc", small: "#xf-abcd-s1", big: [] });
+    expect(botSpec(plan, "abcd", 12)).toEqual({ nick: "xfabcdc", small: "#xf-abcd-s1", big: [], dm: [] });
+    expect(botSpec({ ...plan, channels: { ...plan.channels, smallSize: 0, name: "aud" } }, "abcd", 0)).toEqual({ nick: "xfabcd0", small: null, big: ["#aud-b0"], dm: [] });
   });
 
   it("schedules warmup, sending and drain", () => {
@@ -57,7 +58,7 @@ describe("bot", () => {
   it("registers with caps, joins, sends and measures delivery", () => {
     const stats = new Recorder();
     const sent: string[] = [];
-    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 1, big: 0 }, stats);
+    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 1, big: 0, dm: 0, byChannel: false, steps: [1] }, stats);
     bot.dialing(0);
     bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 50);
     bot.line(":srv CAP * LS * :multi-prefix echo-message", 60);
@@ -81,7 +82,7 @@ describe("bot", () => {
     bot.line(":other!u@h PRIVMSG #xf-abcd-s0 :xf 1900 apac other.3", 2000);
     bot.line(":xfabcd0!u@h PRIVMSG #xf-abcd-s0 :xf 1990 weur xfabcd0.0", 2000);
     bot.line(":srv 404 xfabcd0 #x :Cannot send to channel", 2000);
-    const snap = stats.snapshot({ swarm: 0, region: "weur", colo: "X", phase: "sending", bots: 1 });
+    const snap = stats.snapshot({ swarm: 0, swarms: 1, region: "weur", colo: "X", phase: "sending", bots: 1 });
     expect(snap.latency).toEqual([{ key: "apac>weur", h: { n: 1, max: 100, keys: [95], counts: [1] } }]);
     expect(snap.timings.map((t) => t.key)).toEqual(["connect", "register", "join", "echo"]);
     expect(snap.errors).toEqual([{ key: "numeric:404 Cannot send to channel", n: 1 }]);
@@ -96,7 +97,7 @@ describe("bot", () => {
   it("skips CAP REQ when nothing wanted is offered, and does not count its own quit", () => {
     const stats = new Recorder();
     const sent: string[] = [];
-    const bot = new Bot(botSpec(plan, "abcd", 1), "oc", { small: 0, big: 0 }, stats);
+    const bot = new Bot(botSpec(plan, "abcd", 1), "oc", { small: 0, big: 0, dm: 0, byChannel: false, steps: [1] }, stats);
     bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 0);
     bot.line(":srv CAP * LS :sasl", 1);
     expect(sent.at(-1)).toBe("CAP END");
@@ -104,5 +105,42 @@ describe("bot", () => {
     bot.closed("halt");
     expect(stats.disconnects.size).toBe(0);
     expect(stats.open).toBe(1);
+  });
+
+  it("reschedules at each rate step, so a slow first step can't hold back the next", () => {
+    const stats = new Recorder();
+    const bot = new Bot(botSpec(plan, "abcd", 0), "weur", { small: 0.0001, big: 0, dm: 0, byChannel: false, steps: [1, 100_000] }, stats);
+    bot.opened({ send: () => undefined, close: () => undefined }, 0);
+    bot.line(":srv 001 xfabcd0 :Welcome", 1);
+    bot.line(":xfabcd0!u@h JOIN #xf-abcd-s0", 2);
+    bot.line(":xfabcd0!u@h JOIN #xf-abcd-b0", 2);
+
+    for (let now = 1000; now < 3000; now += 10) bot.tick(now, 1000, 3000);
+    expect(stats.sent).toBeGreaterThan(5);
+  });
+
+  it("DMs its peers and keys latency by channel when asked", () => {
+    const dmPlan = { ...plan, rate: { small: 0, big: 0, dm: 1 }, latencyByChannel: true };
+    const spec = botSpec(dmPlan, "abcd", 3);
+    expect(spec.dm).toHaveLength(8);
+    expect(spec.dm).not.toContain(spec.nick);
+    const stats = new Recorder();
+    const sent: string[] = [];
+    const bot = new Bot(spec, "weur", { ...dmPlan.rate, byChannel: true, steps: [1, 10] }, stats);
+    bot.opened({ send: sent.push.bind(sent), close: () => undefined }, 0);
+    bot.line(":srv 001 xfabcd3 :Welcome", 1);
+    bot.line(":xfabcd3!u@h JOIN #xf-abcd-s0", 2);
+    bot.tick(2000, 1000, 3000);
+    bot.tick(2999, 1000, 3000);
+    expect(sent.at(-1)).toMatch(/^PRIVMSG \w+ :xf \d+ weur xfabcd3\.\d+ x10$/);
+    expect(spec.dm).toContain(sent.at(-1)?.split(" ")[1]);
+    bot.line(":other!u@h PRIVMSG xfabcd3 :xf 1900 apac other.3 x10", 2000);
+    bot.line(":other!u@h PRIVMSG #xf-abcd-s0 :xf 1900 apac other.4", 2000);
+    const snap = stats.snapshot({ swarm: 0, swarms: 1, region: "weur", colo: "X", phase: "sending", bots: 1 });
+    expect(snap.latency.map((l) => l.key)).toEqual(["@dm x10 apac>weur", "#xf-abcd-s0 apac>weur"]);
+    expect(snap.sentBy[0]?.key).toBe("@dm");
+    bot.line(":other!u@h JOIN #xf-abcd-s0", 2001);
+    bot.line(":other!u@h QUIT :bye", 2002);
+    expect(stats.presence).toBe(2);
   });
 });

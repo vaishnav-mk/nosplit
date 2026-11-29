@@ -10,10 +10,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "SWARM", "class_name": "Swarm" },
-      { "name": "CONDUCTOR", "class_name": "Conductor" }
+      { "name": "CONDUCTOR", "class_name": "Conductor" },
+      { "name": "SQUAD", "class_name": "Squad" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Swarm", "Conductor"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Swarm", "Conductor"] },
+    { "tag": "v2", "new_sqlite_classes": ["Squad"] }
+  ],
   // Service-binding mode (plan "via": "binding"). Point at the target Worker's script name.
-  "services": [{ "binding": "TARGET", "service": "nosplit-dev-scale" }]
+  "services": [{ "binding": "TARGET", "service": "nosplit-dev-limits" }]
 }

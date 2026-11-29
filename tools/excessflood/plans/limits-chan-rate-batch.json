@@ -1,0 +1,37 @@
+{
+ "label": "limits-chan-rate-batch",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 400,
+ "botsPerSwarm": 1,
+ "regions": [
+  "wnam",
+  "enam",
+  "weur",
+  "eeur",
+  "apac",
+  "oc"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 0,
+ "channels": {
+  "smallSize": 0,
+  "big": 1,
+  "bigEvery": 1,
+  "name": "rate4"
+ },
+ "rate": {
+  "small": 0,
+  "big": 0.5
+ },
+ "rateSteps": [
+  1,
+  2,
+  4,
+  8,
+  16
+ ],
+ "warmupS": 90,
+ "durationS": 300,
+ "drainS": 15
+}

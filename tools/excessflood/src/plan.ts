@@ -28,11 +28,19 @@ export const PlanSchema = v.object({
   // member joins within seconds: a join storm costs O(members^2) JOIN deliveries, which is a test of its own.
   dialEveryMs: v.optional(count(0, 60_000), 0),
   channels: v.object({
-    smallSize: count(2, 1_000_000),
+    // 0: no small channels, only big ones.
+    smallSize: count(0, 1_000_000),
+    // Big channels are #<name>-b<k> instead of a fresh #xf-<tag>-b<k>, so a client can set them up first (src/op.ts).
+    name: v.optional(v.pipe(v.string(), v.regex(/^[\w-]{1,40}$/))),
     big: v.optional(count(0, 100), 0),
     bigEvery: v.optional(count(1, 1_000_000), 1),
   }),
-  rate: v.object({ small: rate, big: v.optional(rate, 0) }),
+  // dm: messages per second per bot to other bots (BotSpec.dm), across relays.
+  rate: v.object({ small: rate, big: v.optional(rate, 0), dm: v.optional(rate, 0) }),
+  // Key delivery latency by channel as well as region pair: "#chan wnam>apac".
+  latencyByChannel: v.optional(v.boolean(), false),
+  // Split the send window into equal steps, each sending at rate x multiplier; latency is keyed by step ("x10 ...").
+  rateSteps: v.optional(v.pipe(v.array(v.pipe(v.number(), v.minValue(0.001), v.maxValue(1000))), v.minLength(1), v.maxLength(10)), [1]),
   warmupS: v.optional(count(1, 3600), 30),
   durationS: count(1, 3600),
   drainS: v.optional(count(1, 120), 5),
@@ -56,8 +64,10 @@ export interface SwarmOrder {
 
 export interface BotSpec {
   readonly nick: string;
-  readonly small: string;
+  readonly small: string | null;
   readonly big: readonly string[];
+  // Other bots this one DMs, spread over the whole run.
+  readonly dm: readonly string[];
 }
 
 export interface RunWindow {
@@ -89,13 +99,18 @@ export function orders(plan: Plan, runId: string, tag: string, startAt: number):
   }));
 }
 
+const DM_PEERS = 8;
+
 export function botSpec(plan: Plan, tag: string, bot: number): BotSpec {
-  const { smallSize, big, bigEvery } = plan.channels;
+  const { smallSize, big, bigEvery, name = `xf-${tag}` } = plan.channels;
   const bigChannels: string[] = [];
 
-  for (let k = 0; k < big; k++) if ((bot + k) % bigEvery === 0) bigChannels.push(`#xf-${tag}-b${k}`);
+  for (let k = 0; k < big; k++) if ((bot + k) % bigEvery === 0) bigChannels.push(`#${name}-b${k}`);
 
-  return { nick: `xf${tag}${bot.toString(36)}`, small: `#xf-${tag}-s${Math.floor(bot / smallSize)}`, big: bigChannels };
+  const nick = (n: number): string => `xf${tag}${n.toString(36)}`;
+  const dm = plan.rate.dm > 0 && plan.bots > 1 ? Array.from({ length: DM_PEERS }, (_, k) => nick((bot + 1 + ((k * 7919 + bot * 104_729) % (plan.bots - 1))) % plan.bots)) : [];
+
+  return { nick: nick(bot), small: smallSize === 0 ? null : `#xf-${tag}-s${Math.floor(bot / smallSize)}`, big: bigChannels, dm };
 }
 
 export function stepPlans(plan: Plan): Plan[] {
@@ -107,4 +122,14 @@ export function stepPlans(plan: Plan): Plan[] {
   }
 
   return steps;
+}
+
+// Swarms per squad: the conductor's and each squad's fan-out on every status poll.
+const SQUAD_SWARMS = 50;
+
+// Each squad holds swarms of one region, so its merged reply is one SwarmStats.
+export function squadsOf(list: readonly SwarmOrder[]): SwarmOrder[][] {
+  const byRegion = Map.groupBy(list, (o) => o.region);
+
+  return [...byRegion.values()].flatMap((group) => Array.from({ length: Math.ceil(group.length / SQUAD_SWARMS) }, (_, i) => group.slice(i * SQUAD_SWARMS, (i + 1) * SQUAD_SWARMS)));
 }

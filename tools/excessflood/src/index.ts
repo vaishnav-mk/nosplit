@@ -3,6 +3,8 @@ import { PlanSchema } from "./plan.ts";
 
 export { Conductor } from "./conductor.ts";
 
+export { Squad } from "./squad.ts";
+
 export { Swarm } from "./swarm.ts";
 
 // Optional: the target's LOADTEST_TOKEN, so binding-mode bots can say which region they stand in for.

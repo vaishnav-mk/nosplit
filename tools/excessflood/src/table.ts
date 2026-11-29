@@ -43,7 +43,7 @@ export function live(s: Summary): string {
   return [
     head,
     regions,
-    `latency ms p50/p90/p99/max ${q(s.latency)} (n=${s.latency.n})  loss ${pct(s.loss)}  errors ${pct(s.errorRate)}`,
+    `latency ms p50/p90/p99/max ${q(s.latency)} (n=${s.latency.n})  loss ${pct(s.loss)}  errors ${pct(s.errorRate)}  presence lines ${s.presence}`,
     timings,
     faults,
   ].join("\n");

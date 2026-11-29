@@ -1,0 +1,28 @@
+{
+ "label": "limits-mx-setup",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 6,
+ "botsPerSwarm": 1,
+ "regions": [
+  "wnam",
+  "enam",
+  "weur",
+  "eeur",
+  "apac",
+  "oc"
+ ],
+ "connectConcurrency": 1,
+ "channels": {
+  "smallSize": 0,
+  "big": 6,
+  "bigEvery": 6,
+  "name": "mx"
+ },
+ "rate": {
+  "small": 0
+ },
+ "warmupS": 20,
+ "durationS": 5,
+ "drainS": 2
+}

@@ -1,0 +1,21 @@
+{
+ "label": "limits-enam-binding",
+ "target": "wss://nosplit-dev-limits.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 2000,
+ "botsPerSwarm": 25,
+ "regions": [
+  "enam"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 3600,
+ "channels": {
+  "smallSize": 10
+ },
+ "rate": {
+  "small": 0.0333
+ },
+ "warmupS": 120,
+ "durationS": 60,
+ "drainS": 5
+}

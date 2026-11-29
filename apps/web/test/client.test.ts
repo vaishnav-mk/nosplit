@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { IrcClient } from "../src/irc/client.ts";
-import type { Socket } from "../src/irc/connection.ts";
-import type { SaslCredentials } from "../src/irc/sasl.ts";
-import { findWindow } from "../src/irc/state.ts";
+import { IrcClient } from "../src/irc/client/client.ts";
+import type { Socket } from "../src/irc/client/connection.ts";
+import type { SaslCredentials } from "../src/irc/negotiation/sasl.ts";
+import { findWindow } from "../src/irc/state/state.ts";
 
 class FakeSocket implements Socket {
   sent: readonly string[] = [];

@@ -1,7 +1,7 @@
 import { parseModes, parseSource, type ModeChange } from "@nosplit/protocol";
-import { sortPrefixes } from "./isupport.ts";
-import { addLine, addTo, findWindow, idOf, isChannel, updateWindow } from "./state.ts";
-import type { ClientState, IrcWindow } from "./types.ts";
+import { sortPrefixes } from "../state/isupport.ts";
+import { addLine, addTo, findWindow, idOf, isChannel, updateWindow } from "../state/state.ts";
+import { LineKind, type ClientState, type IrcWindow } from "../state/types.ts";
 
 function applyFlags(flags: string, changes: readonly ModeChange[], tracked: string): string {
   let next = flags;
@@ -46,7 +46,7 @@ export function handleMode(state: ClientState, params: readonly string[], source
     const changes = parseModes(modeString, [], { ...state.server.modes, flags: modeString.replace(/[+-]/g, "") }).changes;
     const userModes = applyFlags(state.userModes, changes, modeString);
 
-    return addTo({ ...state, userModes }, "", { kind: "mode", target, modes, by }, time);
+    return addTo({ ...state, userModes }, "", { kind: LineKind.Mode, target, modes, by }, time);
   }
 
   const id = idOf(state, target);
@@ -56,7 +56,7 @@ export function handleMode(state: ClientState, params: readonly string[], source
   const changes = parseModes(modeString, args, state.server.modes).changes;
   const next = updateWindow(state, id, (w) => applyChannelModes(state, w, changes));
 
-  return addLine(next, id, { kind: "mode", target, modes, by }, time);
+  return addLine(next, id, { kind: LineKind.Mode, target, modes, by }, time);
 }
 
 /** RPL_CHANNELMODEIS: replaces the channel's flags. */

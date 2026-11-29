@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
-import type { IrcClient } from "../irc/client.ts";
-import type { ClientState } from "../irc/types.ts";
+import type { IrcClient } from "../irc/client/client.ts";
+import type { ClientState } from "../irc/state/types.ts";
 
 export function useClientState(client: IrcClient): ClientState {
   return useSyncExternalStore(client.store.subscribe, client.store.get);

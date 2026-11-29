@@ -1,7 +1,7 @@
 import { format, formatCtcp, message, parseCtcp, parseSource, type Message } from "@nosplit/protocol";
+import { isChannel } from "../state/state.ts";
+import { Status, type ClientState } from "../state/types.ts";
 import { plainPayload, type SaslCredentials } from "./sasl.ts";
-import { isChannel } from "./state.ts";
-import type { ClientState } from "./types.ts";
 
 const CTCP = new Map([
   ["VERSION", () => "nosplit web"],
@@ -20,7 +20,7 @@ export function autoReplies(state: ClientState, msg: Message, sasl: SaslCredenti
       return first === "+" && sasl ? plainPayload(sasl) : [];
     case "433":
       // Only before 001: afterwards a taken nick is the user's to resolve.
-      return state.status === "connected" ? [] : [format(message("NICK", [`${(second || state.nick).slice(0, 28)}_`]))];
+      return state.status === Status.Connected ? [] : [format(message("NICK", [`${(second || state.nick).slice(0, 28)}_`]))];
     case "PRIVMSG": {
       const ctcp = parseCtcp(second);
       const from = parseSource(msg.source ?? "")?.nick;

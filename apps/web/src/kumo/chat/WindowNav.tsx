@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Badge, Sidebar, useSidebar } from "@cloudflare/kumo";
 import { ChatCircleIcon, HardDrivesIcon, HashIcon, PlusIcon } from "@phosphor-icons/react";
-import type { IrcClient } from "../irc/client.ts";
-import type { ClientState, IrcWindow } from "../irc/types.ts";
+import type { IrcClient } from "../../irc/client/client.ts";
+import { WindowKind, type ClientState, type IrcWindow } from "../../irc/state/types.ts";
 import { JoinDialog } from "./JoinDialog.tsx";
 
 interface ItemProps {
@@ -12,8 +12,8 @@ interface ItemProps {
 }
 
 function Item({ window: w, active, onSelect }: ItemProps) {
-  const icon = w.kind === "channel" ? HashIcon : w.kind === "query" ? ChatCircleIcon : HardDrivesIcon;
-  const label = w.kind === "channel" ? w.name.replace(/^#/, "") : w.kind === "status" ? "Server" : w.name;
+  const icon = w.kind === WindowKind.Channel ? HashIcon : w.kind === WindowKind.Query ? ChatCircleIcon : HardDrivesIcon;
+  const label = w.kind === WindowKind.Channel ? w.name.replace(/^#/, "") : w.kind === WindowKind.Status ? "Server" : w.name;
   const count = w.highlights || w.unread;
 
   return (
@@ -24,7 +24,7 @@ function Item({ window: w, active, onSelect }: ItemProps) {
           {count > 99 ? "99+" : count}
         </Badge>
       )}
-      {!w.joined && w.kind === "channel" && <span className="ml-auto text-xs text-kumo-subtle">Left</span>}
+      {!w.joined && w.kind === WindowKind.Channel && <span className="ml-auto text-xs text-kumo-subtle">Left</span>}
     </Sidebar.MenuButton>
   );
 }
@@ -46,17 +46,17 @@ export function WindowNav({ client, state }: WindowNavProps) {
   const group = (kind: IrcWindow["kind"]) =>
     state.windows.flatMap((w) => (w.kind === kind ? [<Item key={w.id} window={w} active={w.id === state.active} onSelect={select} />] : []));
 
-  const queries = group("query");
+  const queries = group(WindowKind.Query);
 
   return (
     <Sidebar.Content>
       <Sidebar.Group>
-        <Sidebar.Menu>{group("status")}</Sidebar.Menu>
+        <Sidebar.Menu>{group(WindowKind.Status)}</Sidebar.Menu>
       </Sidebar.Group>
       <Sidebar.Group>
         <Sidebar.GroupLabel>Channels</Sidebar.GroupLabel>
         <Sidebar.Menu>
-          {group("channel")}
+          {group(WindowKind.Channel)}
           <Sidebar.MenuButton icon={PlusIcon} onClick={() => setJoining(true)}>
             Join a channel
           </Sidebar.MenuButton>

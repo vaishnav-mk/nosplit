@@ -1,17 +1,47 @@
 import type { Casemapping, ModeSpec } from "@nosplit/protocol";
 
-export type WindowKind = "status" | "channel" | "query";
+export const WindowKind = { Status: "status", Channel: "channel", Query: "query" } as const;
+
+export type WindowKind = (typeof WindowKind)[keyof typeof WindowKind];
 
 /** irssi's data levels: 0 nothing new, 1 events, 2 messages, 3 highlights. */
 export type Activity = 0 | 1 | 2 | 3;
 
 /** Chathistory paging for a window: idle, a request in flight, or nothing older left. */
-export type HistoryStatus = "idle" | "loading" | "done";
+export const HistoryStatus = { Idle: "idle", Loading: "loading", Done: "done" } as const;
 
-export type Status = "connecting" | "registering" | "connected" | "reconnecting" | "closed";
+export type HistoryStatus = (typeof HistoryStatus)[keyof typeof HistoryStatus];
+
+export const Status = {
+  Connecting: "connecting",
+  Registering: "registering",
+  Connected: "connected",
+  Reconnecting: "reconnecting",
+  Closed: "closed",
+} as const;
+
+export type Status = (typeof Status)[keyof typeof Status];
+
+export const LineKind = {
+  Message: "message",
+  Action: "action",
+  Notice: "notice",
+  Join: "join",
+  Part: "part",
+  Quit: "quit",
+  Kick: "kick",
+  Nick: "nick",
+  Topic: "topic",
+  Mode: "mode",
+  Names: "names",
+  Info: "info",
+  Error: "error",
+} as const;
+
+export type LineKind = (typeof LineKind)[keyof typeof LineKind];
 
 export interface SpokenData {
-  readonly kind: "message" | "action" | "notice";
+  readonly kind: typeof LineKind.Message | typeof LineKind.Action | typeof LineKind.Notice;
   readonly nick: string;
   readonly prefix: string;
   readonly text: string;
@@ -23,33 +53,33 @@ export interface SpokenData {
 
 export type LineData =
   | SpokenData
-  | { readonly kind: "join"; readonly nick: string; readonly userhost: string; readonly channel: string }
+  | { readonly kind: typeof LineKind.Join; readonly nick: string; readonly userhost: string; readonly channel: string }
   | {
-      readonly kind: "part";
+      readonly kind: typeof LineKind.Part;
       readonly nick: string;
       readonly userhost: string;
       readonly channel: string;
       readonly reason: string;
     }
-  | { readonly kind: "quit"; readonly nick: string; readonly userhost: string; readonly reason: string }
+  | { readonly kind: typeof LineKind.Quit; readonly nick: string; readonly userhost: string; readonly reason: string }
   | {
-      readonly kind: "kick";
+      readonly kind: typeof LineKind.Kick;
       readonly nick: string;
       readonly by: string;
       readonly channel: string;
       readonly reason: string;
     }
-  | { readonly kind: "nick"; readonly nick: string; readonly next: string; readonly self: boolean }
-  | { readonly kind: "topic"; readonly nick: string; readonly channel: string; readonly text: string }
-  | { readonly kind: "mode"; readonly target: string; readonly modes: string; readonly by: string }
+  | { readonly kind: typeof LineKind.Nick; readonly nick: string; readonly next: string; readonly self: boolean }
+  | { readonly kind: typeof LineKind.Topic; readonly nick: string; readonly channel: string; readonly text: string }
+  | { readonly kind: typeof LineKind.Mode; readonly target: string; readonly modes: string; readonly by: string }
   | {
-      readonly kind: "names";
+      readonly kind: typeof LineKind.Names;
       readonly channel: string;
       readonly names: readonly string[];
       /** "Total of N nicks [...]" after a full NAMES reply for a joined channel, else "". */
       readonly total: string;
     }
-  | { readonly kind: "info" | "error"; readonly text: string };
+  | { readonly kind: typeof LineKind.Info | typeof LineKind.Error; readonly text: string };
 
 export type Line = LineData & { readonly id: number; readonly time: number };
 

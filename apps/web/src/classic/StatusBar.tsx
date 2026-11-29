@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import type { IrcClient } from "../irc/client.ts";
-import { activeWindow, idOf } from "../irc/state.ts";
-import type { ClientState } from "../irc/types.ts";
+import type { IrcClient } from "../irc/client/client.ts";
+import { activeWindow, idOf } from "../irc/state/state.ts";
+import { Status, WindowKind, type ClientState } from "../irc/state/types.ts";
 import { hhmm } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
 
@@ -64,7 +64,7 @@ export function StatusBar({ client, state }: StatusBarProps) {
       <Item>
         <button type="button" className="cursor-pointer" aria-label="Next window" onClick={() => next && client.activate(next.id)}>
           {number}
-          {w.kind === "status" ? "" : `:${w.name}`}
+          {w.kind === WindowKind.Status ? "" : `:${w.name}`}
           <Mode modes={w.modes} />
         </button>
       </Item>
@@ -86,7 +86,7 @@ export function StatusBar({ client, state }: StatusBarProps) {
           ))}
         </Item>
       )}
-      {state.status !== "connected" && <Item>{state.status === "registering" ? "connecting" : state.status}</Item>}
+      {state.status !== Status.Connected && <Item>{state.status === Status.Registering ? "connecting" : state.status}</Item>}
     </div>
   );
 }

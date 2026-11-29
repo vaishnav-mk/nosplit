@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { runInput, type CommandContext } from "../src/irc/commands.ts";
-import { initialState } from "../src/irc/state.ts";
-import type { IrcWindow } from "../src/irc/types.ts";
+import { runInput, type CommandContext } from "../src/irc/input/commands.ts";
+import { initialState } from "../src/irc/state/state.ts";
+import type { IrcWindow } from "../src/irc/state/types.ts";
 
 const status = initialState("me").windows[0];
 const channel: IrcWindow | undefined = status && { ...status, id: "#nosplit", name: "#nosplit", kind: "channel", joined: true };

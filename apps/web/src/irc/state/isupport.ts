@@ -1,10 +1,11 @@
 import type { ServerInfo } from "./types.ts";
+import { Casemapping } from "@nosplit/protocol";
 
 export const defaultServer: ServerInfo = {
   name: "",
   network: "",
   chantypes: "#&",
-  casemapping: "rfc1459",
+  casemapping: Casemapping.Rfc1459,
   modes: { lists: "beI", always: "k", onSet: "l", flags: "imnpst", prefixes: "ov" },
   prefixChars: "@+",
 };
@@ -18,7 +19,7 @@ export function applyIsupport(info: ServerInfo, tokens: readonly string[]): Serv
 
     if (key === "NETWORK") next = { ...next, network: value };
     else if (key === "CHANTYPES") next = { ...next, chantypes: value };
-    else if (key === "CASEMAPPING") next = { ...next, casemapping: value === "ascii" ? "ascii" : "rfc1459" };
+    else if (key === "CASEMAPPING") next = { ...next, casemapping: value === "ascii" ? Casemapping.Ascii : Casemapping.Rfc1459 };
     else if (key === "PREFIX") {
       const match = /^\(([^)]*)\)(.*)$/.exec(value);
 

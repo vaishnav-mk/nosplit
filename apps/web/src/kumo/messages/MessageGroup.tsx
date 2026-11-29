@@ -1,8 +1,9 @@
 import { memo } from "react";
 import { cn } from "@cloudflare/kumo";
-import { Formatted } from "../ui/Formatted.tsx";
-import { hhmm } from "../ui/format.ts";
-import { Avatar } from "./Avatar.tsx";
+import { LineKind } from "../../irc/state/types.ts";
+import { Formatted } from "../../ui/Formatted.tsx";
+import { hhmm } from "../../ui/format.ts";
+import { Avatar } from "../parts/Avatar.tsx";
 import type { Spoken } from "./blocks.ts";
 
 interface MessageGroupProps {
@@ -27,7 +28,7 @@ export const MessageGroup = memo(function MessageGroup({ nick, lines }: MessageG
           <time className="text-xs text-kumo-subtle" dateTime={new Date(first.time).toISOString()}>
             {hhmm(first.time)}
           </time>
-          {first.kind === "notice" && <span className="text-xs text-kumo-subtle">notice</span>}
+          {first.kind === LineKind.Notice && <span className="text-xs text-kumo-subtle">notice</span>}
         </div>
         {lines.map((line) => (
           <p
@@ -35,11 +36,11 @@ export const MessageGroup = memo(function MessageGroup({ nick, lines }: MessageG
             title={new Date(line.time).toLocaleString()}
             className={cn(
               "-mx-2 rounded-md px-2 py-px break-words whitespace-pre-wrap",
-              line.highlight && line.kind !== "notice" && "bg-kumo-warning-tint",
-              line.kind === "action" && "italic",
+              line.highlight && line.kind !== LineKind.Notice && "bg-kumo-warning-tint",
+              line.kind === LineKind.Action && "italic",
             )}
           >
-            {line.kind === "action" && `${nick} `}
+            {line.kind === LineKind.Action && `${nick} `}
             <Formatted text={line.text} />
           </p>
         ))}

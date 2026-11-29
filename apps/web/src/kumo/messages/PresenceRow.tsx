@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { CaretRightIcon, UsersThreeIcon } from "@phosphor-icons/react";
-import { hhmm } from "../ui/format.ts";
+import { hhmm } from "../../ui/format.ts";
 import type { Presence } from "./blocks.ts";
 import { eventText, presenceText } from "./eventText.ts";
 

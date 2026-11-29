@@ -1,6 +1,6 @@
 import { parseSource, type Message } from "@nosplit/protocol";
-import { addLine, closeWindow, ensureWindow, findWindow, idOf, sameNick, setActive, updateWindow } from "./state.ts";
-import type { ClientState, IrcWindow, LineData, Member } from "./types.ts";
+import { addLine, closeWindow, ensureWindow, findWindow, idOf, sameNick, setActive, updateWindow } from "../state/state.ts";
+import { LineKind, WindowKind, type ClientState, type IrcWindow, type LineData, type Member } from "../state/types.ts";
 
 function withMembers(w: IrcWindow, edit: (members: Map<string, Member>) => void): IrcWindow {
   const members = new Map(w.members);
@@ -21,9 +21,9 @@ function everywhere(state: ClientState, nick: string, data: LineData, time: numb
   let next = state;
 
   for (const w of state.windows) {
-    const present = w.members.has(key) || (w.kind === "query" && w.id === key);
+    const present = w.members.has(key) || (w.kind === WindowKind.Query && w.id === key);
 
-    if (present || (w.kind === "status" && sameNick(state, nick, state.nick))) {
+    if (present || (w.kind === WindowKind.Status && sameNick(state, nick, state.nick))) {
       const edited = edit(w);
       next = addLine(updateWindow(next, w.id, () => edited), edited.id, data, time);
     }
@@ -46,7 +46,7 @@ export function handleJoin(state: ClientState, msg: Message, time: number): Clie
 
   if (self) next = setActive(next, id);
 
-  return addLine(next, id, { kind: "join", nick, userhost, channel }, time);
+  return addLine(next, id, { kind: LineKind.Join, nick, userhost, channel }, time);
 }
 
 export function handlePart(state: ClientState, msg: Message, time: number): ClientState {
@@ -60,7 +60,7 @@ export function handlePart(state: ClientState, msg: Message, time: number): Clie
 
   const next = updateWindow(state, id, (w) => withMembers(w, (m) => m.delete(idOf(state, nick))));
 
-  return addLine(next, id, { kind: "part", nick, userhost, channel, reason }, time);
+  return addLine(next, id, { kind: LineKind.Part, nick, userhost, channel, reason }, time);
 }
 
 export function handleKick(state: ClientState, msg: Message, time: number): ClientState {
@@ -75,13 +75,13 @@ export function handleKick(state: ClientState, msg: Message, time: number): Clie
     self ? { ...w, joined: false, members: new Map() } : withMembers(w, (m) => m.delete(idOf(state, victim))),
   );
 
-  return addLine(next, id, { kind: "kick", nick: victim, by: sourceOf(msg).nick, channel, reason }, time);
+  return addLine(next, id, { kind: LineKind.Kick, nick: victim, by: sourceOf(msg).nick, channel, reason }, time);
 }
 
 export function handleQuit(state: ClientState, msg: Message, time: number): ClientState {
   const { nick, userhost } = sourceOf(msg);
   const key = idOf(state, nick);
-  const data: LineData = { kind: "quit", nick, userhost, reason: msg.params[0] ?? "" };
+  const data: LineData = { kind: LineKind.Quit, nick, userhost, reason: msg.params[0] ?? "" };
 
   return everywhere(state, nick, data, time, (w) => withMembers(w, (m) => m.delete(key)));
 }
@@ -94,8 +94,8 @@ export function handleNick(state: ClientState, msg: Message, time: number): Clie
   const oldKey = idOf(state, nick),
     newKey = idOf(state, next);
 
-  const renamed = everywhere(state, nick, { kind: "nick", nick, next, self }, time, (w) => {
-    if (w.kind === "query" && w.id === oldKey) return { ...w, id: newKey, name: next };
+  const renamed = everywhere(state, nick, { kind: LineKind.Nick, nick, next, self }, time, (w) => {
+    if (w.kind === WindowKind.Query && w.id === oldKey) return { ...w, id: newKey, name: next };
 
     return withMembers(w, (m) => {
       const member = m.get(oldKey);
@@ -133,5 +133,5 @@ export function handleTopic(state: ClientState, msg: Message, time: number): Cli
 
   const next = updateWindow(state, id, (w) => ({ ...w, topic: text }));
 
-  return addLine(next, id, { kind: "topic", nick: sourceOf(msg).nick, channel, text }, time);
+  return addLine(next, id, { kind: LineKind.Topic, nick: sourceOf(msg).nick, channel, text }, time);
 }

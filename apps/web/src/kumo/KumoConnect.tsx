@@ -3,8 +3,8 @@ import "./kumo.css";
 import { TCP_HOST, TCP_PORT } from "../ui/prefs.ts";
 import type { ConnectProps } from "../ui/types.ts";
 import { useConnectForm } from "../ui/useConnectForm.ts";
-import { SkinButton, ThemeButton } from "./Appearance.tsx";
-import { Logo } from "./Logo.tsx";
+import { SkinButton, ThemeButton } from "./parts/Appearance.tsx";
+import { Logo } from "./parts/Logo.tsx";
 
 const CODE = "block rounded-md border border-kumo-line bg-kumo-base px-2 py-1.5 font-mono text-[0.8125rem] [overflow-wrap:anywhere] text-kumo-default select-all";
 

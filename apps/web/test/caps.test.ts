@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "@nosplit/protocol";
-import { capStep, initialCaps } from "../src/irc/caps.ts";
+import { capStep, initialCaps } from "../src/irc/negotiation/caps.ts";
 
 function run(lines: readonly string[]) {
   let state = initialCaps;

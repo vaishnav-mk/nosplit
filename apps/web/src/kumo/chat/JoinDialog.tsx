@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Button, Dialog, Input } from "@cloudflare/kumo";
-import type { IrcClient } from "../irc/client.ts";
+import type { IrcClient } from "../../irc/client/client.ts";
 
 interface JoinDialogProps {
   readonly client: IrcClient;

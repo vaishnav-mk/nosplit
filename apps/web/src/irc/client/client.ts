@@ -1,16 +1,16 @@
 import { format, formatCtcp, message, parse, parseSource, splitText, type Message } from "@nosplit/protocol";
-import { capStep, endNegotiation, initialCaps } from "./caps.ts";
-import { runInput, type Effect } from "./commands.ts";
+import { handle } from "../handlers/handle.ts";
+import { applyHistory, beforeRequest, latestRequest, setHistory } from "../handlers/history.ts";
+import { prefixOf } from "../handlers/messages.ts";
+import { EffectKind, runInput, type Effect } from "../input/commands.ts";
+import { Cap, capStep, endNegotiation, initialCaps } from "../negotiation/caps.ts";
+import { autoReplies } from "../negotiation/replies.ts";
+import type { SaslCredentials } from "../negotiation/sasl.ts";
+import { activeWindow, addActive, addTo, closeWindow, disconnected, ensureWindow, findWindow, idOf, initialState, sameNick, setActive, updateWindow } from "../state/state.ts";
+import { HistoryStatus, LineKind, Status, type ClientState, type LineData } from "../state/types.ts";
 import { Connection, type SocketFactory } from "./connection.ts";
-import { handle } from "./handle.ts";
-import { applyHistory, beforeRequest, latestRequest, setHistory } from "./history.ts";
-import { prefixOf } from "./messages.ts";
-import { Requests } from "./requests.ts";
-import { autoReplies } from "./replies.ts";
-import type { SaslCredentials } from "./sasl.ts";
-import { activeWindow, addActive, addTo, closeWindow, disconnected, ensureWindow, findWindow, idOf, initialState, sameNick, setActive, updateWindow } from "./state.ts";
+import { Requests, RouteKind } from "./requests.ts";
 import { Store } from "./store.ts";
-import type { ClientState, LineData } from "./types.ts";
 
 export interface ClientOptions {
   readonly url: string;
@@ -33,11 +33,11 @@ export class IrcClient {
   constructor(private readonly options: ClientOptions, open: SocketFactory = (url) => new WebSocket(url, ["text.ircv3.net"])) {
     this.store = new Store(initialState(options.nick));
     this.#conn = new Connection(options.url, { onOpen: this.#onOpen, onLine: this.#onLine, onClose: this.#onClose }, open);
-    this.#requests = new Requests(this.#conn, () => this.#caps.enabled.has("labeled-response"));
+    this.#requests = new Requests(this.#conn, () => this.#caps.enabled.has(Cap.LabeledResponse));
   }
 
   start(): void {
-    this.store.set(addTo(this.store.get(), "", { kind: "info", text: `Connecting to ${this.options.url}` }, Date.now()));
+    this.store.set(addTo(this.store.get(), "", { kind: LineKind.Info, text: `Connecting to ${this.options.url}` }, Date.now()));
     this.#conn.start();
   }
 
@@ -60,14 +60,14 @@ export class IrcClient {
 
   /** Asks for the page of history before the oldest line in a window, once at a time. */
   loadOlder(id: string): void {
-    if (findWindow(this.store.get(), id)?.history === "idle") this.#fetch(beforeRequest(this.store.get(), id), id);
+    if (findWindow(this.store.get(), id)?.history === HistoryStatus.Idle) this.#fetch(beforeRequest(this.store.get(), id), id);
   }
 
   /** Sends a chathistory request, quietly, unless one is already in flight for the window. */
   #fetch(request: string | null, id: string): void {
-    if (!request || !this.#caps.enabled.has("draft/chathistory") || findWindow(this.store.get(), id)?.history === "loading") return;
+    if (!request || !this.#caps.enabled.has(Cap.Chathistory) || findWindow(this.store.get(), id)?.history === HistoryStatus.Loading) return;
 
-    if (this.#requests.send(request, { window: id, quiet: true })) this.store.set(setHistory(this.store.get(), id, "loading"));
+    if (this.#requests.send(request, { window: id, quiet: true })) this.store.set(setHistory(this.store.get(), id, HistoryStatus.Loading));
   }
 
   #apply(effect: Effect): void {
@@ -75,33 +75,33 @@ export class IrcClient {
     const now = Date.now();
 
     switch (effect.kind) {
-      case "send":
-        if (!this.#requests.send(effect.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: "error", text: "Not connected" }, now));
+      case EffectKind.Send:
+        if (!this.#requests.send(effect.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: LineKind.Error, text: "Not connected" }, now));
 
         return;
-      case "say":
+      case EffectKind.Say:
         return this.#say(effect.target, effect.text, effect.action);
-      case "open": {
+      case EffectKind.Open: {
         const [next, id] = ensureWindow(state, effect.name);
         this.store.set(setActive(next, id));
 
         return next === state ? undefined : this.#fetch(latestRequest(effect.name), id);
       }
 
-      case "close":
+      case EffectKind.Close:
         return this.store.set(closeWindow(state, state.active));
-      case "clear":
+      case EffectKind.Clear:
         return this.store.set(updateWindow(state, state.active, (w) => ({ ...w, lines: [] })));
-      case "window": {
+      case EffectKind.Window: {
         const target = state.windows[Number(effect.target) - 1] ?? findWindow(state, idOf(state, effect.target));
 
-        return this.store.set(target ? setActive(state, target.id) : addActive(state, { kind: "error", text: `No window ${effect.target}` }, now));
+        return this.store.set(target ? setActive(state, target.id) : addActive(state, { kind: LineKind.Error, text: `No window ${effect.target}` }, now));
       }
 
-      case "quit":
+      case EffectKind.Quit:
         return this.stop(effect.reason);
-      case "error":
-      case "info":
+      case EffectKind.Error:
+      case EffectKind.Info:
         return this.store.set(addActive(state, { kind: effect.kind, text: effect.text }, now));
     }
   }
@@ -109,14 +109,14 @@ export class IrcClient {
   #say(target: string, text: string, action: boolean): void {
     for (const chunk of splitText(text, 400)) {
       if (!this.#conn.send(line("PRIVMSG", target, action ? formatCtcp({ command: "ACTION", text: chunk }) : chunk))) {
-        this.store.set(addActive(this.store.get(), { kind: "error", text: "Not connected" }, Date.now()));
+        this.store.set(addActive(this.store.get(), { kind: LineKind.Error, text: "Not connected" }, Date.now()));
 
         return;
       }
 
-      if (this.#caps.enabled.has("echo-message")) continue;
+      if (this.#caps.enabled.has(Cap.EchoMessage)) continue;
       const state = this.store.get();
-      const data: LineData = { kind: action ? "action" : "message", nick: state.nick, prefix: prefixOf(state, target, state.nick), text: chunk, self: true, highlight: false, msgid: "" };
+      const data: LineData = { kind: action ? LineKind.Action : LineKind.Message, nick: state.nick, prefix: prefixOf(state, target, state.nick), text: chunk, self: true, highlight: false, msgid: "" };
       this.store.set(addTo(state, target, data, Date.now()));
     }
   }
@@ -125,7 +125,7 @@ export class IrcClient {
     const { nick, realname, sasl } = this.options;
     this.#caps = { ...initialCaps, sasl: sasl !== null };
     this.#requests.reset();
-    this.store.set({ ...this.store.get(), status: "registering", nick, caps: new Set() });
+    this.store.set({ ...this.store.get(), status: Status.Registering, nick, caps: new Set() });
 
     for (const out of ["CAP LS 302", line("NICK", nick), line("USER", "web", "0", "*", realname)]) this.#conn.send(out);
   };
@@ -134,8 +134,8 @@ export class IrcClient {
     const state = this.store.get();
     const text = retryIn === null ? `Disconnected: ${reason}` : `Disconnected: ${reason}. Reconnecting in ${Math.ceil(retryIn / 1000)} s`;
 
-    if (state.status === "connected") this.#rejoin = state.windows.filter((w) => w.joined).map((w) => w.name);
-    this.store.set(disconnected(state, retryIn === null ? "closed" : "reconnecting", text, Date.now()));
+    if (state.status === Status.Connected) this.#rejoin = state.windows.filter((w) => w.joined).map((w) => w.name);
+    this.store.set(disconnected(state, retryIn === null ? Status.Closed : Status.Reconnecting, text, Date.now()));
   };
 
   readonly #onLine = (raw: string): void => {
@@ -144,11 +144,11 @@ export class IrcClient {
     if (!msg) return;
     const route = this.#requests.route(msg);
 
-    if (route.kind === "drop") return;
+    if (route.kind === RouteKind.Drop) return;
 
-    if (route.kind === "history") return this.store.set(applyHistory(this.store.get(), route.target, route.msgs, Date.now()));
+    if (route.kind === RouteKind.History) return this.store.set(applyHistory(this.store.get(), route.target, route.msgs, Date.now()));
 
-    if (route.kind === "failed") return this.store.set(setHistory(this.store.get(), route.window, "done"));
+    if (route.kind === RouteKind.Failed) return this.store.set(setHistory(this.store.get(), route.window, HistoryStatus.Done));
     this.#react(msg);
     this.#fold(msg, route.window);
     this.#after(msg);
@@ -190,7 +190,7 @@ export class IrcClient {
 
       if (this.#rejoin.length > 0) this.#conn.send(line("JOIN", this.#rejoin.join(",")));
       this.#rejoin = [];
-      this.store.set({ ...state, status: "connected" });
+      this.store.set({ ...state, status: Status.Connected });
     } else if (msg.command === "JOIN" && sameNick(state, parseSource(msg.source ?? "")?.nick ?? "", state.nick)) {
       this.#requests.queryModes(line("MODE", channel), idOf(state, channel));
       this.#fetch(latestRequest(channel), idOf(state, channel));

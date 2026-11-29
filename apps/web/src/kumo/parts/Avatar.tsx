@@ -1,5 +1,5 @@
 import { cn } from "@cloudflare/kumo";
-import { nickSlot } from "../ui/format.ts";
+import { nickSlot } from "../../ui/format.ts";
 
 const COLOURS = [
   "bg-kumo-badge-blue text-white",

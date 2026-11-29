@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { toBlocks } from "../src/kumo/blocks.ts";
-import { presenceText } from "../src/kumo/eventText.ts";
-import type { Line } from "../src/irc/types.ts";
+import { toBlocks } from "../src/kumo/messages/blocks.ts";
+import { presenceText } from "../src/kumo/messages/eventText.ts";
+import type { Line } from "../src/irc/state/types.ts";
 
 const join = (nick: string, id: number): Line => ({ kind: "join", nick, userhost: "", channel: "#c", id, time: id });
 const part = (nick: string, id: number): Line => ({ kind: "part", nick, userhost: "", channel: "#c", reason: "", id, time: id });

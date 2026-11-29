@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { complete } from "../src/irc/complete.ts";
+import { complete } from "../src/irc/input/complete.ts";
 
 describe("complete", () => {
   const candidates = ["alice", "alfred", "bob", "#nosplit"];

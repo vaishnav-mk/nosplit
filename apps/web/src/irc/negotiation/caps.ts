@@ -1,17 +1,38 @@
 import type { Message } from "@nosplit/protocol";
 
-export const WANTED_CAPS = [
-  "server-time",
-  "message-tags",
-  "echo-message",
-  "multi-prefix",
-  "away-notify",
-  "extended-join",
-  "userhost-in-names",
-  "batch",
-  "cap-notify",
-  "labeled-response",
-  "draft/chathistory",
+export const Cap = {
+  ServerTime: "server-time",
+  MessageTags: "message-tags",
+  EchoMessage: "echo-message",
+  MultiPrefix: "multi-prefix",
+  AwayNotify: "away-notify",
+  ExtendedJoin: "extended-join",
+  UserhostInNames: "userhost-in-names",
+  Batch: "batch",
+  CapNotify: "cap-notify",
+  LabeledResponse: "labeled-response",
+  Chathistory: "draft/chathistory",
+  Sasl: "sasl",
+} as const;
+
+export type Cap = (typeof Cap)[keyof typeof Cap];
+
+export const CapSubcommand = { Ls: "LS", New: "NEW", Ack: "ACK", Nak: "NAK", Del: "DEL" } as const;
+
+export type CapSubcommand = (typeof CapSubcommand)[keyof typeof CapSubcommand];
+
+export const WANTED_CAPS: readonly Cap[] = [
+  Cap.ServerTime,
+  Cap.MessageTags,
+  Cap.EchoMessage,
+  Cap.MultiPrefix,
+  Cap.AwayNotify,
+  Cap.ExtendedJoin,
+  Cap.UserhostInNames,
+  Cap.Batch,
+  Cap.CapNotify,
+  Cap.LabeledResponse,
+  Cap.Chathistory,
 ];
 
 export interface CapState {
@@ -46,14 +67,14 @@ export function capList(msg: Message): CapList {
 
 /** Whether an offered `sasl` or `sasl=MECHS` entry allows PLAIN. */
 export function offersPlain(offered: readonly string[]): boolean {
-  return offered.some((cap) => cap === "sasl" || (cap.startsWith("sasl=") && cap.slice(5).split(",").includes("PLAIN")));
+  return offered.some((cap) => cap === Cap.Sasl || (cap.startsWith("sasl=") && cap.slice(5).split(",").includes("PLAIN")));
 }
 
 function request(state: CapState, offered: readonly string[]): CapStep {
   const names = new Set(offered.map((cap) => cap.split("=")[0] ?? cap));
   const wanted = WANTED_CAPS.filter((cap) => names.has(cap) && !state.enabled.has(cap));
 
-  if (state.sasl && state.negotiating && offersPlain(offered)) wanted.push("sasl");
+  if (state.sasl && state.negotiating && offersPlain(offered)) wanted.push(Cap.Sasl);
 
   if (wanted.length > 0) return { state, send: [`CAP REQ :${wanted.join(" ")}`] };
 
@@ -69,29 +90,29 @@ export function capStep(state: CapState, msg: Message): CapStep {
   const sub = (msg.params[1] ?? "").toUpperCase();
   const { more, caps: list } = capList(msg);
 
-  if (sub === "LS") {
+  if (sub === CapSubcommand.Ls) {
     const offered = [...state.offered, ...list];
 
     return more ? { state: { ...state, offered }, send: [] } : request({ ...state, offered: [] }, offered);
   }
 
-  if (sub === "NEW") return request(state, list);
+  if (sub === CapSubcommand.New) return request(state, list);
 
-  if (sub === "ACK" || sub === "DEL") {
+  if (sub === CapSubcommand.Ack || sub === CapSubcommand.Del) {
     const enabled = new Set(state.enabled);
 
     for (const cap of list) {
-      if (sub === "DEL" || cap.startsWith("-")) enabled.delete(cap.replace(/^-/, ""));
+      if (sub === CapSubcommand.Del || cap.startsWith("-")) enabled.delete(cap.replace(/^-/, ""));
       else enabled.add(cap);
     }
 
     const next = { ...state, enabled };
 
     // CAP END waits for the SASL exchange, which the client finishes with endNegotiation.
-    if (sub === "ACK" && state.negotiating && list.includes("sasl")) return { state: next, send: ["AUTHENTICATE PLAIN"] };
+    if (sub === CapSubcommand.Ack && state.negotiating && list.includes(Cap.Sasl)) return { state: next, send: ["AUTHENTICATE PLAIN"] };
 
-    return sub === "ACK" ? endNegotiation(next) : { state: next, send: [] };
+    return sub === CapSubcommand.Ack ? endNegotiation(next) : { state: next, send: [] };
   }
 
-  return sub === "NAK" ? endNegotiation(state) : { state, send: [] };
+  return sub === CapSubcommand.Nak ? endNegotiation(state) : { state, send: [] };
 }

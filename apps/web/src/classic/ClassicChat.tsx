@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
-import { activeWindow } from "../irc/state.ts";
+import { activeWindow } from "../irc/state/state.ts";
+import { WindowKind } from "../irc/state/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
 import { useLogScroll, useWindowKeys } from "../ui/hooks.ts";
-import { decodeFlag, usePref } from "../ui/prefs.ts";
+import { decodeFlag, Flag, usePref } from "../ui/prefs.ts";
 import type { ChatProps } from "../ui/types.ts";
 import { useComposer } from "../ui/useComposer.ts";
 import { ClassicLine } from "./ClassicLine.tsx";
@@ -22,7 +23,7 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
 
   const composer = useComposer(client, (line) => {
     if (/^\/skin\b/i.test(line)) appearance.toggleSkin();
-    else if (/^\/nicklist\b/i.test(line)) setNicklist(nicklist === "on" ? "off" : "on");
+    else if (/^\/nicklist\b/i.test(line)) setNicklist(nicklist === Flag.On ? Flag.Off : Flag.On);
     else return false;
 
     return true;
@@ -30,8 +31,8 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
 
   useEffect(() => input.current?.focus(), [w.id]);
 
-  const topic = w.kind === "channel" ? w.topic : w.kind === "query" ? w.name : BANNER;
-  const name = w.kind === "status" ? "(status)" : w.name;
+  const topic = w.kind === WindowKind.Channel ? w.topic : w.kind === WindowKind.Query ? w.name : BANNER;
+  const name = w.kind === WindowKind.Status ? "(status)" : w.name;
 
   return (
     <div
@@ -46,7 +47,7 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
           {" "}
           <Formatted text={topic} />
         </div>
-        <button type="button" className={`hidden md:inline ${BAR_BUTTON}`} aria-pressed={nicklist === "on"} onClick={() => setNicklist(nicklist === "on" ? "off" : "on")}>
+        <button type="button" className={`hidden md:inline ${BAR_BUTTON}`} aria-pressed={nicklist === Flag.On} onClick={() => setNicklist(nicklist === Flag.On ? Flag.Off : Flag.On)}>
           [nicklist]
         </button>
         <button type="button" className={BAR_BUTTON} onClick={appearance.toggleSkin}>
@@ -56,10 +57,10 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
       <div className="flex min-h-0 flex-1">
         <div ref={log} role="log" aria-label={`Messages in ${name}`} className="min-w-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           {w.lines.map((line) => (
-            <ClassicLine key={line.id} line={line} query={w.kind === "query"} />
+            <ClassicLine key={line.id} line={line} query={w.kind === WindowKind.Query} />
           ))}
         </div>
-        {nicklist === "on" && w.kind === "channel" && <Nicklist window={w} server={state.server} />}
+        {nicklist === Flag.On && w.kind === WindowKind.Channel && <Nicklist window={w} server={state.server} />}
       </div>
       <StatusBar client={client} state={state} />
       <div className="flex shrink-0 items-baseline pb-[env(safe-area-inset-bottom)] whitespace-pre">

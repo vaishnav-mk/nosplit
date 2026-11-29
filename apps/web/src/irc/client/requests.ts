@@ -1,5 +1,5 @@
 import type { Message } from "@nosplit/protocol";
-import { Batches } from "./batches.ts";
+import { Batches, BatchResultKind } from "./batches.ts";
 
 /** Where a labeled reply goes, and whether its errors are ours to hide (requests the user didn't type). */
 export interface Origin {
@@ -7,12 +7,16 @@ export interface Origin {
   readonly quiet: boolean;
 }
 
+export const RouteKind = { Drop: "drop", History: "history", Failed: "failed", Line: "line" } as const;
+
+export type RouteKind = (typeof RouteKind)[keyof typeof RouteKind];
+
 /** What to do with one server line. */
 export type Route =
-  | { readonly kind: "drop" }
-  | { readonly kind: "history"; readonly target: string; readonly msgs: readonly Message[] }
-  | { readonly kind: "failed"; readonly window: string }
-  | { readonly kind: "line"; readonly window: string | undefined };
+  | { readonly kind: typeof RouteKind.Drop }
+  | { readonly kind: typeof RouteKind.History; readonly target: string; readonly msgs: readonly Message[] }
+  | { readonly kind: typeof RouteKind.Failed; readonly window: string }
+  | { readonly kind: typeof RouteKind.Line; readonly window: string | undefined };
 
 /** The part of Connection requests go through. */
 export interface LineSender {
@@ -59,26 +63,26 @@ export class Requests {
   route(msg: Message): Route {
     const batch = this.#batches.accept(msg);
 
-    if (batch.kind === "held") return { kind: "drop" };
+    if (batch.kind === BatchResultKind.Held) return { kind: RouteKind.Drop };
 
-    if (batch.kind === "closed") {
+    if (batch.kind === BatchResultKind.Closed) {
       this.#labels.delete(batch.label);
 
-      return batch.history ? { kind: "history", ...batch.history } : { kind: "drop" };
+      return batch.history ? { kind: RouteKind.History, ...batch.history } : { kind: RouteKind.Drop };
     }
 
     const origin = this.#labels.get(batch.label);
 
     if (msg.tags.has("label")) this.#labels.delete(batch.label);
 
-    if (origin?.quiet && (msg.command === "FAIL" || /^[45]\d\d$/.test(msg.command))) return msg.params[0] === "CHATHISTORY" ? { kind: "failed", window: origin.window } : { kind: "drop" };
+    if (origin?.quiet && (msg.command === "FAIL" || /^[45]\d\d$/.test(msg.command))) return msg.params[0] === "CHATHISTORY" ? { kind: RouteKind.Failed, window: origin.window } : { kind: RouteKind.Drop };
 
     if (this.#modeQueries > 0 && (msg.command === "324" || (msg.command === "421" && msg.params[1] === "MODE"))) {
       this.#modeQueries--;
 
-      if (msg.command === "421") return { kind: "drop" };
+      if (msg.command === "421") return { kind: RouteKind.Drop };
     }
 
-    return { kind: "line", window: origin?.window };
+    return { kind: RouteKind.Line, window: origin?.window };
   }
 }

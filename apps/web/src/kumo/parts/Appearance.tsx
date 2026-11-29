@@ -1,5 +1,6 @@
 import { MoonIcon, SunIcon, TerminalWindowIcon } from "@phosphor-icons/react";
-import type { Appearance } from "../ui/types.ts";
+import { Theme } from "../../ui/prefs.ts";
+import type { Appearance } from "../../ui/types.ts";
 import { IconButton } from "./IconButton.tsx";
 
 interface AppearanceProps {
@@ -7,7 +8,7 @@ interface AppearanceProps {
 }
 
 export function ThemeButton({ appearance }: AppearanceProps) {
-  const dark = appearance.theme === "dark";
+  const dark = appearance.theme === Theme.Dark;
 
   return (
     <IconButton
@@ -15,7 +16,7 @@ export function ThemeButton({ appearance }: AppearanceProps) {
       size="base"
       icon={dark ? SunIcon : MoonIcon}
       label={dark ? "Use light mode" : "Use dark mode"}
-      onClick={() => appearance.setTheme(dark ? "light" : "dark")}
+      onClick={() => appearance.setTheme(dark ? Theme.Light : Theme.Dark)}
     />
   );
 }

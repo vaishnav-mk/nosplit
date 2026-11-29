@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import type { Line } from "../irc/types.ts";
+import { LineKind, type Line } from "../irc/state/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
 import { hhmm } from "../ui/format.ts";
 
@@ -54,23 +54,23 @@ function Host({ userhost }: HostProps) {
 
 function Event({ line }: LineProps): ReactNode {
   switch (line.kind) {
-    case "join":
+    case LineKind.Join:
       return <><Hi>{line.nick}</Hi> <Host userhost={line.userhost} />has joined <B>{line.channel}</B></>;
-    case "part":
+    case LineKind.Part:
       return <><Cy>{line.nick}</Cy> <Host userhost={line.userhost} />has left <B>{line.channel}</B><Reason>{line.reason}</Reason></>;
-    case "quit":
+    case LineKind.Quit:
       return <><Cy>{line.nick}</Cy> <Host userhost={line.userhost} />has quit<Reason>{line.reason}</Reason></>;
-    case "kick":
+    case LineKind.Kick:
       return <><Hi>{line.nick}</Hi> was kicked from <B>{line.channel}</B> by <B>{line.by}</B><Reason>{line.reason}</Reason></>;
-    case "nick":
+    case LineKind.Nick:
       return line.self ? <>You're now known as <Hi>{line.next}</Hi></> : <><Cy>{line.nick}</Cy> is now known as <Hi>{line.next}</Hi></>;
-    case "topic":
+    case LineKind.Topic:
       return <><B>{line.nick}</B> changed the topic of <B>{line.channel}</B> to: <Formatted text={line.text} /></>;
-    case "mode":
+    case LineKind.Mode:
       return <>mode/<Cy>{line.target}</Cy> [{line.modes}] by <B>{line.by}</B></>;
-    case "error":
+    case LineKind.Error:
       return <span className="text-term-red"><Formatted text={line.text} /></span>;
-    case "info":
+    case LineKind.Info:
       return <Formatted text={line.text} />;
   }
 
@@ -78,7 +78,7 @@ function Event({ line }: LineProps): ReactNode {
 }
 
 interface NamesProps {
-  readonly line: Extract<Line, { kind: "names" }>;
+  readonly line: Extract<Line, { kind: typeof LineKind.Names }>;
 }
 
 function Names({ line }: NamesProps) {
@@ -123,16 +123,16 @@ interface ClassicLineProps {
 }
 
 export const ClassicLine = memo(function ClassicLine({ line, query }: ClassicLineProps) {
-  if (line.kind === "names") return <Names line={line} />;
+  if (line.kind === LineKind.Names) return <Names line={line} />;
 
-  if (line.kind === "message" || line.kind === "notice" || line.kind === "action") {
+  if (line.kind === LineKind.Message || line.kind === LineKind.Notice || line.kind === LineKind.Action) {
     const nickClass = line.self ? "text-term-white" : query ? "text-term-red" : line.highlight ? "text-term-yellow" : "";
 
-    if (line.kind === "action") {
+    if (line.kind === LineKind.Action) {
       return <Row time={line.time} lead={<span className="text-term-white"> * {line.nick} </span>}><Formatted text={line.text} /></Row>;
     }
 
-    if (line.kind === "notice") {
+    if (line.kind === LineKind.Notice) {
       const lead = <><span className="text-term-grey">-</span><span className="text-term-magenta">{line.nick}</span><span className="text-term-grey">-</span> </>;
 
       return <Row time={line.time} lead={lead}><Formatted text={line.text} /></Row>;

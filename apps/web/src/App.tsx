@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ClassicChat } from "./classic/ClassicChat.tsx";
 import { ClassicConnect } from "./classic/ClassicConnect.tsx";
-import { IrcClient } from "./irc/client.ts";
+import { IrcClient } from "./irc/client/client.ts";
+import { Status } from "./irc/state/types.ts";
 import { useClientState } from "./ui/hooks.ts";
-import { decodeSkin, decodeTheme, usePref } from "./ui/prefs.ts";
+import { decodeSkin, decodeTheme, Skin, usePref } from "./ui/prefs.ts";
 import type { Appearance, ConnectRequest } from "./ui/types.ts";
 
 // Kumo and its icons are most of the bundle; Classic users never download them.
@@ -20,7 +21,7 @@ function Session({ client, appearance, onClosed }: SessionProps) {
   const state = useClientState(client);
 
   useEffect(() => {
-    if (state.status === "closed") onClosed();
+    if (state.status === Status.Closed) onClosed();
   }, [state.status, onClosed]);
 
   useEffect(() => {
@@ -30,7 +31,7 @@ function Session({ client, appearance, onClosed }: SessionProps) {
     return () => window.removeEventListener("pagehide", quit);
   }, [client]);
 
-  const Chat = appearance.skin === "classic" ? ClassicChat : KumoChat;
+  const Chat = appearance.skin === Skin.Classic ? ClassicChat : KumoChat;
 
   return <Chat client={client} state={state} appearance={appearance} />;
 }
@@ -41,11 +42,11 @@ export function App() {
   const [client, setClient] = useState<IrcClient | null>(null);
 
   useEffect(() => {
-    document.documentElement.dataset.mode = skin === "classic" ? "dark" : theme;
+    document.documentElement.dataset.mode = skin === Skin.Classic ? "dark" : theme;
     document.documentElement.dataset.skin = skin;
   }, [skin, theme]);
 
-  const appearance: Appearance = { skin, toggleSkin: () => setSkin(skin === "classic" ? "kumo" : "classic"), theme, setTheme };
+  const appearance: Appearance = { skin, toggleSkin: () => setSkin(skin === Skin.Classic ? Skin.Kumo : Skin.Classic), theme, setTheme };
 
   const connect = ({ nick, url, sasl }: ConnectRequest) => {
     const next = new IrcClient({ url, nick, realname: "nosplit web", sasl });
@@ -53,7 +54,7 @@ export function App() {
     setClient(next);
   };
 
-  const Connect = skin === "classic" ? ClassicConnect : KumoConnect;
+  const Connect = skin === Skin.Classic ? ClassicConnect : KumoConnect;
 
   return (
     <Suspense fallback={<div className="h-dvh" />}>

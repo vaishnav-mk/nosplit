@@ -1,3 +1,4 @@
+import { LineKind } from "../../irc/state/types.ts";
 import type { EventLine, Presence } from "./blocks.ts";
 
 const why = (reason: string) => (reason === "" ? "" : ` (${reason})`);
@@ -5,24 +6,24 @@ const why = (reason: string) => (reason === "" ? "" : ` (${reason})`);
 /** Plain sentences for channel events. */
 export function eventText(line: EventLine): string {
   switch (line.kind) {
-    case "join":
+    case LineKind.Join:
       return `${line.nick} joined`;
-    case "part":
+    case LineKind.Part:
       return `${line.nick} left${why(line.reason)}`;
-    case "quit":
+    case LineKind.Quit:
       return `${line.nick} quit${why(line.reason)}`;
-    case "kick":
+    case LineKind.Kick:
       return `${line.by} removed ${line.nick}${why(line.reason)}`;
-    case "nick":
+    case LineKind.Nick:
       return line.self ? `You are now ${line.next}` : `${line.nick} is now ${line.next}`;
-    case "topic":
+    case LineKind.Topic:
       return line.text === "" ? `${line.nick} cleared the topic` : `${line.nick} changed the topic to: ${line.text}`;
-    case "mode":
+    case LineKind.Mode:
       return `${line.by} set ${line.modes}`;
-    case "names":
+    case LineKind.Names:
       return `In ${line.channel}: ${line.names.join(", ")}`;
-    case "info":
-    case "error":
+    case LineKind.Info:
+    case LineKind.Error:
       return line.text;
   }
 }
@@ -38,7 +39,7 @@ export function presenceText(lines: readonly Presence[]): string {
   const moves = new Map<string, { first: boolean; last: boolean }>();
 
   for (const line of lines) {
-    const joined = line.kind === "join";
+    const joined = line.kind === LineKind.Join;
     moves.set(line.nick, { first: moves.get(line.nick)?.first ?? joined, last: joined });
   }
 

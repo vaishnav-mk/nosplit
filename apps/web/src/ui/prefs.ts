@@ -1,8 +1,12 @@
 import { useCallback, useState } from "react";
 
-export type Skin = "classic" | "kumo";
+export const Skin = { Classic: "classic", Kumo: "kumo" } as const;
 
-export type Theme = "light" | "dark";
+export type Skin = (typeof Skin)[keyof typeof Skin];
+
+export const Theme = { Light: "light", Dark: "dark" } as const;
+
+export type Theme = (typeof Theme)[keyof typeof Theme];
 
 function read(key: string): string | null {
   try {
@@ -35,14 +39,18 @@ export function usePref<T extends string>(key: string, decode: (stored: string |
   return [value, update];
 }
 
-export const decodeSkin = (stored: string | null): Skin => (stored === "kumo" ? "kumo" : "classic");
+export const decodeSkin = (stored: string | null): Skin => (stored === "kumo" ? Skin.Kumo : Skin.Classic);
 
 export const decodeTheme = (stored: string | null): Theme =>
-  stored === "light" || stored === "dark" ? stored : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  stored === "light" || stored === "dark" ? stored : matchMedia("(prefers-color-scheme: dark)").matches ? Theme.Dark : Theme.Light;
 
 export const decodeText = (stored: string | null): string => stored ?? "";
 
-export const decodeFlag = (stored: string | null): "on" | "off" => (stored === "off" ? "off" : "on");
+export const Flag = { On: "on", Off: "off" } as const;
+
+export type Flag = (typeof Flag)[keyof typeof Flag];
+
+export const decodeFlag = (stored: string | null): Flag => (stored === "off" ? Flag.Off : Flag.On);
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
 export const TCP_HOST = "irc.vaishnav.one";

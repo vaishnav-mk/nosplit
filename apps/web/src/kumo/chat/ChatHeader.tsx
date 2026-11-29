@@ -1,9 +1,9 @@
 import { Badge, Button, Sidebar } from "@cloudflare/kumo";
 import { UsersIcon } from "@phosphor-icons/react";
-import type { ClientState, IrcWindow } from "../irc/types.ts";
-import { Formatted } from "../ui/Formatted.tsx";
-import type { Appearance } from "../ui/types.ts";
-import { SkinButton, ThemeButton } from "./Appearance.tsx";
+import { Status, WindowKind, type ClientState, type IrcWindow } from "../../irc/state/types.ts";
+import { Formatted } from "../../ui/Formatted.tsx";
+import type { Appearance } from "../../ui/types.ts";
+import { SkinButton, ThemeButton } from "../parts/Appearance.tsx";
 
 interface ChatHeaderProps {
   readonly state: ClientState;
@@ -14,8 +14,8 @@ interface ChatHeaderProps {
 }
 
 export function ChatHeader({ state, window: w, appearance, membersOpen, onToggleMembers }: ChatHeaderProps) {
-  const title = w.kind === "status" ? state.server.network || state.server.name || "Server" : w.name;
-  const subtitle = w.kind === "channel" ? w.topic : w.kind === "query" ? "Direct message" : "Server messages and command output";
+  const title = w.kind === WindowKind.Status ? state.server.network || state.server.name || "Server" : w.name;
+  const subtitle = w.kind === WindowKind.Channel ? w.topic : w.kind === WindowKind.Query ? "Direct message" : "Server messages and command output";
 
   return (
     <header className="flex h-[58px] shrink-0 items-center gap-1 border-b border-kumo-line px-2 sm:px-3">
@@ -26,12 +26,12 @@ export function ChatHeader({ state, window: w, appearance, membersOpen, onToggle
           {subtitle ? <Formatted text={subtitle} /> : "No topic"}
         </p>
       </div>
-      {state.status !== "connected" && (
+      {state.status !== Status.Connected && (
         <Badge variant="warning" appearance="dot" className="shrink-0">
-          {state.status === "reconnecting" ? "Reconnecting" : "Connecting"}
+          {state.status === Status.Reconnecting ? "Reconnecting" : "Connecting"}
         </Badge>
       )}
-      {w.kind === "channel" && (
+      {w.kind === WindowKind.Channel && (
         <Button variant={membersOpen ? "secondary" : "ghost"} icon={UsersIcon} aria-pressed={membersOpen} aria-label={`${w.members.size} members`} onClick={onToggleMembers}>
           <span aria-hidden="true">{w.members.size}</span>
         </Button>

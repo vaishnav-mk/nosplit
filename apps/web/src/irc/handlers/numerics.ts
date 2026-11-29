@@ -1,9 +1,9 @@
 import type { Message } from "@nosplit/protocol";
-import { applyIsupport, splitPrefixed } from "./isupport.ts";
-import { memberTotals, sortMembers } from "./members.ts";
+import { applyIsupport, splitPrefixed } from "../state/isupport.ts";
+import { memberTotals, sortMembers } from "../state/members.ts";
+import { addActive, addLine, addTo, findWindow, idOf, updateWindow } from "../state/state.ts";
+import { LineKind, WindowKind, type ClientState, type IrcWindow } from "../state/types.ts";
 import { setChannelModes } from "./modes.ts";
-import { addActive, addLine, addTo, findWindow, idOf, updateWindow } from "./state.ts";
-import type { ClientState, IrcWindow } from "./types.ts";
 
 const WHOIS = new Map([
   ["313", "operator"],
@@ -34,7 +34,7 @@ function joinedWindow(state: ClientState, channel: string): IrcWindow | undefine
 function names(state: ClientState, channel: string, entries: readonly string[], time: number): ClientState {
   const w = joinedWindow(state, channel);
 
-  if (!w) return addActive(state, { kind: "names", channel, names: [...entries], total: "" }, time);
+  if (!w) return addActive(state, { kind: LineKind.Names, channel, names: [...entries], total: "" }, time);
 
   return updateWindow(state, w.id, (win) => {
     const members = win.syncing ? new Map(win.members) : new Map();
@@ -57,30 +57,30 @@ function endOfNames(state: ClientState, channel: string, time: number): ClientSt
   const list = sorted.map((m) => `${m.prefixes.charAt(0)}${m.nick}`);
   const total = memberTotals(state.server, sorted);
 
-  return addLine(updateWindow(state, w.id, (win) => ({ ...win, syncing: false })), w.id, { kind: "names", channel, names: list, total }, time);
+  return addLine(updateWindow(state, w.id, (win) => ({ ...win, syncing: false })), w.id, { kind: LineKind.Names, channel, names: list, total }, time);
 }
 
 /** Lines for a channel go to its window when we have one, else to the active window. */
 function toChannel(state: ClientState, channel: string, text: string, time: number): ClientState {
   const w = findWindow(state, idOf(state, channel));
 
-  return w ? addLine(state, w.id, { kind: "info", text }, time) : addActive(state, { kind: "info", text }, time);
+  return w ? addLine(state, w.id, { kind: LineKind.Info, text }, time) : addActive(state, { kind: LineKind.Info, text }, time);
 }
 
 export function handleNumeric(state: ClientState, msg: Message, time: number): ClientState {
   const [, a = "", b = "", c = ""] = msg.params;
   const rest = msg.params.slice(1);
   const last = rest.at(-1) ?? "";
-  const info = (text: string) => addTo(state, "", { kind: "info", text }, time);
-  const active = (text: string) => addActive(state, { kind: "info", text }, time);
+  const info = (text: string) => addTo(state, "", { kind: LineKind.Info, text }, time);
+  const active = (text: string) => addActive(state, { kind: LineKind.Info, text }, time);
 
   switch (msg.command) {
     case "001":
-      return addTo({ ...state, nick: msg.params[0] ?? state.nick, server: { ...state.server, name: msg.source ?? "" } }, "", { kind: "info", text: last }, time);
+      return addTo({ ...state, nick: msg.params[0] ?? state.nick, server: { ...state.server, name: msg.source ?? "" } }, "", { kind: LineKind.Info, text: last }, time);
     case "005": {
       const tokens = rest.slice(0, -1);
 
-      return addTo({ ...state, server: applyIsupport(state.server, tokens) }, "", { kind: "info", text: `${tokens.join(" ")} are supported by this server` }, time);
+      return addTo({ ...state, server: applyIsupport(state.server, tokens) }, "", { kind: LineKind.Info, text: `${tokens.join(" ")} are supported by this server` }, time);
     }
 
     case "221":
@@ -89,9 +89,9 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
       return active(`${a} is away: ${b}`);
     case "305":
     case "306":
-      return addActive({ ...state, away: msg.command === "306" }, { kind: "info", text: last }, time);
+      return addActive({ ...state, away: msg.command === "306" }, { kind: LineKind.Info, text: last }, time);
     case "311":
-      return addActive(active(`${a} [${b}@${c}]`), { kind: "info", text: ` ircname  : ${last}` }, time);
+      return addActive(active(`${a} [${b}@${c}]`), { kind: LineKind.Info, text: ` ircname  : ${last}` }, time);
     case "317":
       return active(` idle     : ${duration(Number(b))}${rest[3] ? ` [signon: ${date(c)}]` : ""}`);
     case "318":
@@ -129,7 +129,7 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
       return active(`Nick ${a} is already in use`);
     case "376":
     case "422":
-      return state.windows.some((w) => w.kind !== "status") ? info(last) : addTo(info(last), "", { kind: "info", text: "Type /join #channel to join a channel, or /help." }, time);
+      return state.windows.some((w) => w.kind !== WindowKind.Status) ? info(last) : addTo(info(last), "", { kind: LineKind.Info, text: "Type /join #channel to join a channel, or /help." }, time);
     case "312":
       return active(` server   : ${b} [${c}]`);
     case "900":
@@ -139,7 +139,7 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
     case "904":
     case "905":
     case "906":
-      return addTo(state, "", { kind: "error", text: last }, time);
+      return addTo(state, "", { kind: LineKind.Error, text: last }, time);
     case "908":
       return state;
   }
@@ -153,7 +153,7 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
   if (code >= 400 && code < 600) {
     const middle = rest.slice(0, -1).join(" ");
 
-    return addActive(state, { kind: "error", text: middle ? `${middle}: ${last}` : last }, time);
+    return addActive(state, { kind: LineKind.Error, text: middle ? `${middle}: ${last}` : last }, time);
   }
 
   return info(rest.join(" "));

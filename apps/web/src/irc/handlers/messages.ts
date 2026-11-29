@@ -1,6 +1,6 @@
 import { parseCtcp, parseSource, type Message } from "@nosplit/protocol";
-import { addActive, addTo, findWindow, idOf, isChannel, isHighlight, sameNick, STATUS_ID } from "./state.ts";
-import type { ClientState, SpokenData } from "./types.ts";
+import { addActive, addTo, findWindow, idOf, isChannel, isHighlight, sameNick, STATUS_ID } from "../state/state.ts";
+import { LineKind, Status, type ClientState, type SpokenData } from "../state/types.ts";
 
 /** A nick's highest membership prefix in a channel, "" outside one. */
 export function prefixOf(state: ClientState, channel: string, nick: string): string {
@@ -19,7 +19,7 @@ export function spokenLine(state: ClientState, msg: Message): SpokenData | null 
   const channel = isChannel(state, target);
 
   return {
-    kind: ctcp ? "action" : msg.command === "NOTICE" ? "notice" : "message",
+    kind: ctcp ? LineKind.Action : msg.command === "NOTICE" ? LineKind.Notice : LineKind.Message,
     nick,
     prefix: channel ? prefixOf(state, target, nick) : "",
     text: ctcp ? ctcp.text : text,
@@ -41,10 +41,10 @@ export function handleMessage(state: ClientState, msg: Message, time: number): C
 
     if (notice || !ctcp || sameNick(state, nick, state.nick)) return state;
 
-    return addTo(state, "", { kind: "info", text: `CTCP ${ctcp.command} request from ${nick}` }, time);
+    return addTo(state, "", { kind: LineKind.Info, text: `CTCP ${ctcp.command} request from ${nick}` }, time);
   }
 
-  if (!parseSource(msg.source ?? "") || (notice && state.status !== "connected")) return addTo(state, "", { ...line, highlight: false }, time);
+  if (!parseSource(msg.source ?? "") || (notice && state.status !== Status.Connected)) return addTo(state, "", { ...line, highlight: false }, time);
 
   if (isChannel(state, target)) return addTo(state, target, line, time);
 

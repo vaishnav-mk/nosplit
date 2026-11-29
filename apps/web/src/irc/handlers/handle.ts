@@ -1,10 +1,10 @@
 import type { Message } from "@nosplit/protocol";
+import { addTo } from "../state/state.ts";
+import { LineKind, type ClientState } from "../state/types.ts";
 import { handleAway, handleJoin, handleKick, handleNick, handlePart, handleQuit, handleTopic } from "./membership.ts";
 import { handleMessage } from "./messages.ts";
 import { handleMode } from "./modes.ts";
 import { handleNumeric } from "./numerics.ts";
-import { addTo } from "./state.ts";
-import type { ClientState } from "./types.ts";
 
 /** server-time when the server sent it, else now. */
 export function timeOf(msg: Message, now: number): number {
@@ -38,7 +38,7 @@ export function handle(state: ClientState, msg: Message, now: number): ClientSta
     case "MODE":
       return handleMode(state, msg.params, msg.source ?? "", time);
     case "ERROR":
-      return addTo(state, "", { kind: "error", text: msg.params[0] ?? "Closing link" }, time);
+      return addTo(state, "", { kind: LineKind.Error, text: msg.params[0] ?? "Closing link" }, time);
     case "CAP":
     case "ACK":
     case "AUTHENTICATE":
@@ -52,10 +52,10 @@ export function handle(state: ClientState, msg: Message, now: number): ClientSta
     case "FAIL":
     case "WARN":
     case "NOTE":
-      return addTo(state, "", { kind: msg.command === "FAIL" ? "error" : "info", text: msg.params.at(-1) ?? "" }, time);
+      return addTo(state, "", { kind: msg.command === "FAIL" ? LineKind.Error : LineKind.Info, text: msg.params.at(-1) ?? "" }, time);
   }
 
   if (/^\d{3}$/.test(msg.command)) return handleNumeric(state, msg, time);
 
-  return addTo(state, "", { kind: "info", text: `${msg.command} ${msg.params.join(" ")}` }, time);
+  return addTo(state, "", { kind: LineKind.Info, text: `${msg.command} ${msg.params.join(" ")}` }, time);
 }

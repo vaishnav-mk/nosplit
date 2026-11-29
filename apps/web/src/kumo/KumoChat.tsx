@@ -2,18 +2,20 @@ import { useState } from "react";
 import { Sidebar, TooltipProvider } from "@cloudflare/kumo";
 import "./kumo.css";
 import { SignOutIcon } from "@phosphor-icons/react";
-import { activeWindow } from "../irc/state.ts";
+import { activeWindow } from "../irc/state/state.ts";
+import { Status, WindowKind } from "../irc/state/types.ts";
 import { useMedia, useWindowKeys } from "../ui/hooks.ts";
+import { Theme } from "../ui/prefs.ts";
 import type { ChatProps } from "../ui/types.ts";
 import { useComposer } from "../ui/useComposer.ts";
-import { Avatar } from "./Avatar.tsx";
-import { ChatHeader } from "./ChatHeader.tsx";
-import { IconButton } from "./IconButton.tsx";
-import { Composer } from "./Composer.tsx";
-import { Logo } from "./Logo.tsx";
-import { MemberList } from "./MemberList.tsx";
-import { MessageList } from "./MessageList.tsx";
-import { WindowNav } from "./WindowNav.tsx";
+import { ChatHeader } from "./chat/ChatHeader.tsx";
+import { Composer } from "./chat/Composer.tsx";
+import { MemberList } from "./chat/MemberList.tsx";
+import { WindowNav } from "./chat/WindowNav.tsx";
+import { MessageList } from "./messages/MessageList.tsx";
+import { Avatar } from "./parts/Avatar.tsx";
+import { IconButton } from "./parts/IconButton.tsx";
+import { Logo } from "./parts/Logo.tsx";
 
 export function KumoChat({ client, state, appearance }: ChatProps) {
   const wide = useMedia("(min-width: 1024px)");
@@ -25,7 +27,7 @@ export function KumoChat({ client, state, appearance }: ChatProps) {
 
   const composer = useComposer(client, (line) => {
     if (/^\/skin\b/i.test(line)) appearance.toggleSkin();
-    else if (/^\/theme\b/i.test(line)) appearance.setTheme(appearance.theme === "dark" ? "light" : "dark");
+    else if (/^\/theme\b/i.test(line)) appearance.setTheme(appearance.theme === Theme.Dark ? Theme.Light : Theme.Dark);
     else return false;
 
     return true;
@@ -45,7 +47,7 @@ export function KumoChat({ client, state, appearance }: ChatProps) {
             <Avatar nick={state.nick} size="sm" />
             <div className="min-w-0 flex-1 leading-tight">
               <div className="truncate text-sm font-medium">{state.nick}</div>
-              <div className="truncate text-xs text-kumo-subtle">{state.away ? "Away" : state.status === "connected" ? "Online" : "Offline"}</div>
+              <div className="truncate text-xs text-kumo-subtle">{state.away ? "Away" : state.status === Status.Connected ? "Online" : "Offline"}</div>
             </div>
             <IconButton variant="ghost" size="base" icon={SignOutIcon} label="Disconnect" onClick={() => client.stop()} />
           </Sidebar.Footer>
@@ -57,7 +59,7 @@ export function KumoChat({ client, state, appearance }: ChatProps) {
               <MessageList window={w} onTop={() => client.loadOlder(w.id)} />
               <Composer window={w} composer={composer} />
             </div>
-            {membersOpen && w.kind === "channel" && (
+            {membersOpen && w.kind === WindowKind.Channel && (
               <>
                 <div aria-hidden="true" className="fixed inset-0 z-20 bg-kumo-recessed opacity-70 lg:hidden" onClick={() => setMembersOpen(false)} />
                 <MemberList client={client} window={w} server={state.server} onClose={() => setMembersOpen(false)} />

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "@nosplit/protocol";
-import { handle } from "../src/irc/handle.ts";
-import { sortMembers } from "../src/irc/members.ts";
-import { findWindow, initialState } from "../src/irc/state.ts";
-import type { ClientState } from "../src/irc/types.ts";
+import { handle } from "../src/irc/handlers/handle.ts";
+import { sortMembers } from "../src/irc/state/members.ts";
+import { findWindow, initialState } from "../src/irc/state/state.ts";
+import type { ClientState } from "../src/irc/state/types.ts";
 
 function feed(lines: readonly string[], start: ClientState = initialState("me")): ClientState {
   return lines.reduce((state, line) => {

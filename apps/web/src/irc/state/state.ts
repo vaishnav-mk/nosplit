@@ -1,6 +1,6 @@
 import { fold } from "@nosplit/protocol";
 import { defaultServer } from "./isupport.ts";
-import type { Activity, ClientState, IrcWindow, LineData, SpokenData, Status, WindowKind } from "./types.ts";
+import { HistoryStatus, LineKind, Status, WindowKind, type Activity, type ClientState, type IrcWindow, type LineData, type SpokenData } from "./types.ts";
 
 export const STATUS_ID = "*";
 const MAX_LINES = 1000;
@@ -19,19 +19,19 @@ function emptyWindow(id: string, name: string, kind: WindowKind): IrcWindow {
     unread: 0,
     highlights: 0,
     activity: 0,
-    history: "idle",
+    history: HistoryStatus.Idle,
   };
 }
 
 export function initialState(nick: string): ClientState {
   return {
-    status: "connecting",
+    status: Status.Connecting,
     nick,
     userModes: "",
     away: false,
     server: defaultServer,
     caps: new Set(),
-    windows: [emptyWindow(STATUS_ID, "status", "status")],
+    windows: [emptyWindow(STATUS_ID, "status", WindowKind.Status)],
     active: STATUS_ID,
     seq: 0,
   };
@@ -54,7 +54,7 @@ export function findWindow(state: ClientState, id: string): IrcWindow | undefine
 }
 
 export function activeWindow(state: ClientState): IrcWindow {
-  return findWindow(state, state.active) ?? emptyWindow(STATUS_ID, "status", "status");
+  return findWindow(state, state.active) ?? emptyWindow(STATUS_ID, "status", WindowKind.Status);
 }
 
 /** Returns the id of the window for `name`, creating it if needed. */
@@ -63,7 +63,7 @@ export function ensureWindow(state: ClientState, name: string): [ClientState, st
 
   if (findWindow(state, id)) return [state, id];
 
-  const kind = isChannel(state, name) ? "channel" : "query";
+  const kind = isChannel(state, name) ? WindowKind.Channel : WindowKind.Query;
 
   return [{ ...state, windows: [...state.windows, emptyWindow(id, name, kind)] }, id];
 }
@@ -73,7 +73,7 @@ export function updateWindow(state: ClientState, id: string, update: (w: IrcWind
 }
 
 export function isSpoken<T extends LineData>(line: T): line is Extract<T, SpokenData> {
-  return line.kind === "message" || line.kind === "action" || line.kind === "notice";
+  return line.kind === LineKind.Message || line.kind === LineKind.Action || line.kind === LineKind.Notice;
 }
 
 export function addLine(state: ClientState, id: string, data: LineData, time: number): ClientState {
@@ -83,7 +83,7 @@ export function addLine(state: ClientState, id: string, data: LineData, time: nu
   const highlight = isSpoken(data) && !data.self && data.highlight;
 
   return updateWindow({ ...state, seq }, id, (w) => {
-    const hot = highlight || (spoken && !data.self && w.kind === "query");
+    const hot = highlight || (spoken && !data.self && w.kind === WindowKind.Query);
     const level: Activity = hot ? 3 : !spoken ? 1 : data.self ? 0 : 2;
     const lines = [...w.lines, { ...data, id: seq, time }];
 
@@ -131,14 +131,14 @@ export function disconnected(state: ClientState, status: Status, text: string, t
   const joined = state.windows.filter((w) => w.joined).map((w) => w.id);
 
   const windows = state.windows.map((w) => {
-    const history = w.history === "loading" ? "idle" : w.history;
+    const history = w.history === HistoryStatus.Loading ? HistoryStatus.Idle : w.history;
 
-    return w.kind === "channel" ? { ...w, history, joined: false, members: new Map() } : { ...w, history };
+    return w.kind === WindowKind.Channel ? { ...w, history, joined: false, members: new Map() } : { ...w, history };
   });
 
   let next: ClientState = { ...state, windows, status };
 
-  for (const id of [STATUS_ID, ...joined]) next = addLine(next, id, { kind: "error", text }, time);
+  for (const id of [STATUS_ID, ...joined]) next = addLine(next, id, { kind: LineKind.Error, text }, time);
 
   return next;
 }

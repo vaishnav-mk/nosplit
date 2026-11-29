@@ -1,5 +1,5 @@
-import { sortMembers } from "../irc/members.ts";
-import type { IrcWindow, ServerInfo } from "../irc/types.ts";
+import { sortMembers } from "../irc/state/members.ts";
+import type { IrcWindow, ServerInfo } from "../irc/state/types.ts";
 
 interface NicklistProps {
   readonly window: IrcWindow;

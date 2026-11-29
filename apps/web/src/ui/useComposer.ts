@@ -1,8 +1,8 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import type { IrcClient } from "../irc/client.ts";
-import { HELP } from "../irc/commands.ts";
-import { complete, type Completion } from "../irc/complete.ts";
-import { activeWindow } from "../irc/state.ts";
+import type { IrcClient } from "../irc/client/client.ts";
+import { HELP } from "../irc/input/commands.ts";
+import { complete, type Completion } from "../irc/input/complete.ts";
+import { activeWindow } from "../irc/state/state.ts";
 
 const COMMANDS = HELP.split(" ").slice(1);
 

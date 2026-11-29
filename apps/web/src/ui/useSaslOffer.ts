@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { parse } from "@nosplit/protocol";
-import { capList, offersPlain } from "../irc/caps.ts";
+import { capList, CapSubcommand, offersPlain } from "../irc/negotiation/caps.ts";
 
 interface Offer {
   readonly url: string;
@@ -32,7 +32,7 @@ export function useSaslOffer(url: string): boolean {
         const text = event.data instanceof ArrayBuffer ? new TextDecoder().decode(event.data) : event.data;
 
         for (const msg of text.split(/\r?\n/).map(parse)) {
-          if (msg?.command !== "CAP" || msg.params[1] !== "LS") continue;
+          if (msg?.command !== "CAP" || msg.params[1] !== CapSubcommand.Ls) continue;
           const { more, caps } = capList(msg);
           offered.push(...caps);
 

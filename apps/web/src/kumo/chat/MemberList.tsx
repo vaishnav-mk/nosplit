@@ -1,9 +1,9 @@
 import { XIcon } from "@phosphor-icons/react";
-import type { IrcClient } from "../irc/client.ts";
-import { sortMembers } from "../irc/members.ts";
-import type { IrcWindow, Member, ServerInfo } from "../irc/types.ts";
-import { Avatar } from "./Avatar.tsx";
-import { IconButton } from "./IconButton.tsx";
+import type { IrcClient } from "../../irc/client/client.ts";
+import { sortMembers } from "../../irc/state/members.ts";
+import type { IrcWindow, Member, ServerInfo } from "../../irc/state/types.ts";
+import { Avatar } from "../parts/Avatar.tsx";
+import { IconButton } from "../parts/IconButton.tsx";
 
 interface MemberListProps {
   readonly client: IrcClient;

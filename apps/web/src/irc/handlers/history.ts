@@ -1,8 +1,8 @@
 import { format, message, type Message } from "@nosplit/protocol";
+import { findWindow, idOf, isSpoken, updateWindow } from "../state/state.ts";
+import { HistoryStatus, WindowKind, type ClientState, type Line } from "../state/types.ts";
 import { timeOf } from "./handle.ts";
 import { spokenLine } from "./messages.ts";
-import { findWindow, idOf, isSpoken, updateWindow } from "./state.ts";
-import type { ClientState, HistoryStatus, Line } from "./types.ts";
 
 export const HISTORY_PAGE = 50;
 
@@ -20,7 +20,7 @@ export function beforeRequest(state: ClientState, id: string): string | null {
   const w = findWindow(state, id);
   const oldest = w?.lines[0];
 
-  if (!w || w.kind === "status" || !oldest) return null;
+  if (!w || w.kind === WindowKind.Status || !oldest) return null;
   const msgid = w.lines.flatMap((line) => (isSpoken(line) && line.msgid !== "" ? [line.msgid] : []))[0];
   const ref = msgid ? `msgid=${msgid}` : `timestamp=${new Date(oldest.time).toISOString()}`;
 
@@ -49,7 +49,7 @@ export function applyHistory(state: ClientState, target: string, msgs: readonly 
   }
 
   const lines = [...fresh, ...w.lines].toSorted((a, b) => a.time - b.time);
-  const history: HistoryStatus = msgs.length < HISTORY_PAGE ? "done" : "idle";
+  const history: HistoryStatus = msgs.length < HISTORY_PAGE ? HistoryStatus.Done : HistoryStatus.Idle;
 
   return updateWindow({ ...state, seq }, id, (win) => ({ ...win, lines, history }));
 }

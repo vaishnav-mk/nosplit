@@ -1,5 +1,5 @@
 // Live check of accounts on a dev Worker: REGISTER, SASL PLAIN (chunked), account-notify, extended-join, OPER, KILL.
-// IRC_URL=wss://nosplit-dev-accounts.wishee.workers.dev/irc OPER_PASSWORD=... node test/live/accounts.ts
+// IRC_URL=wss://irc.vaishnav.one/irc OPER_PASSWORD=... node test/live/accounts.ts
 import { Client } from "./client.ts";
 
 const run = Date.now().toString(36);

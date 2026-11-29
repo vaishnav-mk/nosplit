@@ -1,5 +1,5 @@
 // A minimal IRC-over-WebSocket client for live scenarios. Node 26: global WebSocket, types stripped.
-export const URL_DEFAULT = "wss://nosplit-dev-core.wishee.workers.dev/irc";
+export const URL_DEFAULT = "wss://irc.vaishnav.one/irc";
 
 export class Client {
   readonly name: string;

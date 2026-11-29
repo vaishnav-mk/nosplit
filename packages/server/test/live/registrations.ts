@@ -1,5 +1,5 @@
 // Fresh registrations in a loop, some concurrent, to catch cold-path timeouts right after a deploy.
-// IRC_URL=wss://nosplit-dev-presence.wishee.workers.dev/irc COUNT=300 CONCURRENCY=10 node packages/server/test/live/registrations.ts
+// IRC_URL=wss://irc.vaishnav.one/irc COUNT=300 CONCURRENCY=10 node packages/server/test/live/registrations.ts
 import { Client } from "./client.ts";
 
 const count = Number(process.env.COUNT ?? 300);

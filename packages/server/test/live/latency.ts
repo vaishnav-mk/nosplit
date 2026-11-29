@@ -1,5 +1,5 @@
 // Wall-clock latency of registration and joins, measured at the client.
-// IRC_URL=wss://nosplit-dev-scale.wishee.workers.dev/irc ROUNDS=10 node packages/server/test/live/latency.ts
+// IRC_URL=wss://irc.vaishnav.one/irc ROUNDS=10 node packages/server/test/live/latency.ts
 import { Client } from "./client.ts";
 
 const rounds = Number(process.env.ROUNDS ?? 10);

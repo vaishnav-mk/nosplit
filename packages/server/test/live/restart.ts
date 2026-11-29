@@ -6,7 +6,7 @@ const tag = Math.floor(Math.random() * 1e6).toString(36);
 const channel = `#restart-${tag}`;
 const started = Date.now();
 const step = (text: string) => console.log(`${String(Date.now() - started).padStart(5)} ms  ${text}`);
-const base = (process.env.IRC_URL ?? "wss://nosplit-dev-core.wishee.workers.dev/irc").replace(/^wss:/, "https:").replace(/\/irc$/, "");
+const base = (process.env.IRC_URL ?? "wss://irc.vaishnav.one/irc").replace(/^wss:/, "https:").replace(/\/irc$/, "");
 
 const restart = async (path: string) => {
   const response = await fetch(`${base}/api/debug/${path}/restart`, {

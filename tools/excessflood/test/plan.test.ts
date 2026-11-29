@@ -1,8 +1,8 @@
 import * as v from "valibot";
 import { describe, expect, it } from "vitest";
-import { Bot } from "../src/bot.ts";
+import { Bot } from "../src/swarm/bot.ts";
 import { botSpec, orders, PlanSchema, schedule, stepPlans } from "../src/plan.ts";
-import { Recorder } from "../src/stats.ts";
+import { Recorder } from "../src/metrics/stats.ts";
 
 const plan = v.parse(PlanSchema, {
   label: "t",

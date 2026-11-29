@@ -1,14 +1,18 @@
 import { parse, parseSource } from "@nosplit/protocol";
-import type { BotSpec, Region } from "./plan.ts";
+import { DM, Timing, type Recorder } from "../metrics/stats.ts";
+import type { BotSpec, Region } from "../plan.ts";
 import { Pacer, PREFIX, type BotConfig, type Link } from "./pacer.ts";
-import { DM, type Recorder } from "./stats.ts";
 
 const WANTED_CAPS = ["echo-message", "draft/no-implicit-names"];
+
+const BotState = { Dialing: "dialing", Registering: "registering", Joining: "joining", Joined: "joined", Closed: "closed" } as const;
+
+type BotState = (typeof BotState)[keyof typeof BotState];
 
 export class Bot {
   private nick: string;
   private caps: string[] = [];
-  private state: "dialing" | "registering" | "joining" | "joined" | "closed" = "dialing";
+  private state: BotState = BotState.Dialing;
   private pending = new Set<string>();
   private inside = new Set<string>();
   private dialedAt = 0;
@@ -38,13 +42,13 @@ export class Bot {
   opened(link: Link, now: number): void {
     this.link = link;
     this.openedAt = now;
-    this.state = "registering";
+    this.state = BotState.Registering;
     this.nick = this.spec.nick;
     this.caps = [];
     this.nextPing = this.rates.keepaliveMs > 0 ? now + this.rates.keepaliveMs : Infinity;
     this.stats.open++;
 
-    if (this.drops === 0) this.stats.time("connect", now - this.dialedAt);
+    if (this.drops === 0) this.stats.time(Timing.Connect, now - this.dialedAt);
     link.send("CAP LS 302");
     link.send(`NICK ${this.nick}`);
     link.send(`USER ${this.nick} 0 * :excessflood`);
@@ -53,17 +57,17 @@ export class Bot {
   // True for an unexpected close: a drop the swarm may redial.
   closed(reason: string): boolean {
     const was = this.state;
-    this.state = "closed";
+    this.state = BotState.Closed;
     this.link = null;
 
     // Our own shutdown keeps the counts as they stood, so final loss is computed against real membership.
-    if (was === "closed" || this.quitting) return false;
+    if (was === BotState.Closed || this.quitting) return false;
 
-    if (was !== "dialing") this.stats.open--;
+    if (was !== BotState.Dialing) this.stats.open--;
 
-    if (was === "joining" || was === "joined") this.stats.registered--;
+    if (was === BotState.Joining || was === BotState.Joined) this.stats.registered--;
 
-    if (was === "joined") this.stats.joined--;
+    if (was === BotState.Joined) this.stats.joined--;
 
     for (const channel of this.inside) this.stats.member(channel, -1);
     this.inside.clear();
@@ -88,16 +92,16 @@ export class Bot {
       case "001":
         this.nick = p0;
         this.welcomedAt = now;
-        this.state = "joining";
+        this.state = BotState.Joining;
         this.stats.registered++;
 
-        if (this.drops === 0) this.stats.time("register", now - this.openedAt);
+        if (this.drops === 0) this.stats.time(Timing.Register, now - this.openedAt);
         this.pending = new Set(this.channels());
 
         return link.send(`JOIN ${[...this.pending].join(",")}`);
       case "433":
       case "432":
-        if (this.state === "registering") link.send(`NICK ${(this.nick = `${this.spec.nick}_${now % 1000}`)}`);
+        if (this.state === BotState.Registering) link.send(`NICK ${(this.nick = `${this.spec.nick}_${now % 1000}`)}`);
 
         return this.stats.error(`numeric:${msg.command}`);
       case "JOIN":
@@ -122,7 +126,7 @@ export class Bot {
       this.link.send(`PING :${PREFIX.trim()}${now}`);
     }
 
-    if (this.state === "joined" && this.link !== null && now >= sendFrom && now < sendUntil) this.pacer.tick(this.link, this.nick, now, sendFrom, sendUntil);
+    if (this.state === BotState.Joined && this.link !== null && now >= sendFrom && now < sendUntil) this.pacer.tick(this.link, this.nick, now, sendFrom, sendUntil);
   }
 
   private channels(): string[] {
@@ -151,12 +155,12 @@ export class Bot {
     this.inside.add(name);
     this.stats.member(name, 1);
 
-    if (this.pending.size > 0 || this.state !== "joining") return;
-    this.state = "joined";
+    if (this.pending.size > 0 || this.state !== BotState.Joining) return;
+    this.state = BotState.Joined;
     this.stats.joined++;
 
     if (this.drops > 0) return void this.stats.reconnected++;
-    this.stats.time("join", now - this.welcomedAt);
+    this.stats.time(Timing.Join, now - this.welcomedAt);
   }
 
   private privmsg(from: string, target: string, text: string, now: number): void {
@@ -166,7 +170,7 @@ export class Bot {
 
     if (Number.isNaN(latency)) return;
 
-    if (from.toLowerCase() === this.nick.toLowerCase()) return this.stats.time("echo", latency);
+    if (from.toLowerCase() === this.nick.toLowerCase()) return this.stats.time(Timing.Echo, latency);
     const pair = `${step === undefined ? "" : `${step} `}${senderRegion}>${this.region}`;
 
     this.stats.delivered(this.rates.byChannel ? `${target.startsWith("#") ? target : DM} ${pair}` : pair, latency);

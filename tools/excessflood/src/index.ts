@@ -1,11 +1,11 @@
 import * as v from "valibot";
 import { PlanSchema } from "./plan.ts";
 
-export { Conductor } from "./conductor.ts";
+export { Conductor } from "./swarm/conductor.ts";
 
-export { Squad } from "./squad.ts";
+export { Squad } from "./swarm/squad.ts";
 
-export { Swarm } from "./swarm.ts";
+export { Swarm } from "./swarm/swarm.ts";
 
 const encoder = new TextEncoder();
 

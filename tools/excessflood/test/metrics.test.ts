@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { histogram, mergeWire, quantiles, record, toWire } from "../src/histogram.ts";
-import { Recorder, type SwarmStats } from "../src/stats.ts";
-import { summarize } from "../src/summary.ts";
-import { judge } from "../src/table.ts";
+import { histogram, mergeWire, quantiles, record, toWire } from "../src/metrics/histogram.ts";
+import { Recorder, type SwarmStats } from "../src/metrics/stats.ts";
+import { summarize } from "../src/metrics/summary.ts";
+import { judge } from "../src/metrics/table.ts";
 
 describe("histogram", () => {
   it("reports quantiles within 5%", () => {

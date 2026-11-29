@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { orders, squadsOf, type Plan, type Region } from "./plan.ts";
+import { Phase, type SwarmStats } from "../metrics/stats.ts";
+import { summarize, type Summary } from "../metrics/summary.ts";
+import { orders, Region, squadsOf, type Plan } from "../plan.ts";
 import type { Squad, SquadStats } from "./squad.ts";
-import type { SwarmStats } from "./stats.ts";
-import { summarize, type Summary } from "./summary.ts";
 
 interface RunRecord {
   readonly runId: string;
@@ -23,7 +23,7 @@ export class Conductor extends DurableObject<Env> {
     // Starting thousands of swarms takes a while; give them a millisecond per bot, up to 30 s, before anyone dials.
     const startAt = Date.now() + START_DELAY_MS + Math.min(30_000, plan.bots);
     const squads = squadsOf(orders(plan, runId, tag, startAt));
-    const record: RunRecord = { runId, plan, swarms: squads.reduce((n, s) => n + s.length, 0), squads: squads.map((s) => s[0]?.region ?? "wnam"), startAt, final: null };
+    const record: RunRecord = { runId, plan, swarms: squads.reduce((n, s) => n + s.length, 0), squads: squads.map((s) => s[0]?.region ?? Region.Wnam), startAt, final: null };
     this.ctx.storage.kv.put("run", record);
     const started = await Promise.allSettled(squads.map((list, i) => this.squad(record, i).start(list)));
     const failures = started.flatMap((r) => (r.status === "fulfilled" ? r.value : [{ key: `squad start:${String(r.reason)}`.slice(0, 120), n: 1 }]));
@@ -52,7 +52,7 @@ export class Conductor extends DurableObject<Env> {
   }
 
   private squad(record: RunRecord, index: number): DurableObjectStub<Squad> {
-    return this.env.SQUAD.get(this.env.SQUAD.idFromName(`${record.runId}/squad/${index}`), { locationHint: record.squads[index] ?? "wnam" });
+    return this.env.SQUAD.get(this.env.SQUAD.idFromName(`${record.runId}/squad/${index}`), { locationHint: record.squads[index] ?? Region.Wnam });
   }
 
   private async collect(record: RunRecord, ask: (stub: DurableObjectStub<Squad>) => Promise<SquadStats>): Promise<Summary> {
@@ -73,7 +73,7 @@ export class Conductor extends DurableObject<Env> {
     const { warmupS, durationS, drainS } = record.plan;
     const overdue = head.now > record.startAt + (warmupS + durationS + drainS) * 1000 + 60_000;
 
-    if (overdue || summary.phase === "done" || summary.phase === "stopped") this.ctx.storage.kv.put("run", { ...record, final: summary });
+    if (overdue || summary.phase === Phase.Done || summary.phase === Phase.Stopped) this.ctx.storage.kv.put("run", { ...record, final: summary });
 
     return summary;
   }

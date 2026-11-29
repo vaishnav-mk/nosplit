@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
+import { Phase, Recorder, type SwarmStats } from "../metrics/stats.ts";
+import { botSpec, schedule, Target, Via, type RunWindow, type SwarmOrder } from "../plan.ts";
 import { Bot } from "./bot.ts";
-import { botSpec, schedule, type RunWindow, type SwarmOrder } from "./plan.ts";
-import { Recorder, type Phase, type SwarmStats } from "./stats.ts";
 
 const TICK_MS = 100;
 const DIAL_TIMEOUT_MS = 15_000;
@@ -15,19 +15,19 @@ export class Swarm extends DurableObject<Env> {
   private when: RunWindow = { sendFrom: 0, sendUntil: 0, doneAt: 0 };
   private bots: Bot[] = [];
   private recorder = new Recorder();
-  private phase: Phase = "stopped";
+  private phase: Phase = Phase.Stopped;
   private colo = "?";
   private timer: ReturnType<typeof setInterval> | undefined;
   // Dropped bots and when to redial them.
   private due = new Map<Bot, number>();
 
   async start(order: SwarmOrder): Promise<void> {
-    this.halt("stopped");
+    this.halt(Phase.Stopped);
     this.order = order;
     this.when = schedule(order);
     this.recorder = new Recorder();
     this.due = new Map();
-    this.phase = "connecting";
+    this.phase = Phase.Connecting;
     const config = { ...order.plan.rate, byChannel: order.plan.latencyByChannel, steps: order.plan.rateSteps, keepaliveMs: order.plan.keepaliveS * 1000 };
     this.bots = Array.from({ length: order.botCount }, (_, i) => new Bot(botSpec(order.plan, order.tag, order.firstBot + i), order.region, config, this.recorder));
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -39,20 +39,20 @@ export class Swarm extends DurableObject<Env> {
     const order = this.order;
 
     // An idle swarm is evicted soon after its run; the last snapshot outlives it.
-    if (order === null) return this.ctx.storage.kv.get<SwarmStats>("final") ?? this.recorder.snapshot({ swarm: -1, swarms: 1, region: "?", colo: "?", phase: "stopped", bots: 0 });
+    if (order === null) return this.ctx.storage.kv.get<SwarmStats>("final") ?? this.recorder.snapshot({ swarm: -1, swarms: 1, region: "?", colo: "?", phase: Phase.Stopped, bots: 0 });
     const head = { swarm: order?.swarm ?? -1, swarms: 1, region: order?.region ?? "?", colo: this.colo, phase: this.phase, bots: this.bots.length };
 
     return this.recorder.snapshot(head);
   }
 
   stop(): SwarmStats {
-    if (this.phase !== "done" && this.order !== null) this.halt("stopped");
+    if (this.phase !== Phase.Done && this.order !== null) this.halt(Phase.Stopped);
 
     return this.stats();
   }
 
   override async alarm(): Promise<void> {
-    if (this.phase === "connecting" || this.phase === "sending" || this.phase === "draining") await this.ctx.storage.setAlarm(Date.now() + 10_000);
+    if (this.phase === Phase.Connecting || this.phase === Phase.Sending || this.phase === Phase.Draining) await this.ctx.storage.setAlarm(Date.now() + 10_000);
   }
 
   private async launch(order: SwarmOrder): Promise<void> {
@@ -65,7 +65,7 @@ export class Swarm extends DurableObject<Env> {
     const batch = order.plan.connectConcurrency;
 
     // Outbound connections are capped per invocation, so each batch dials from its own incoming RPC.
-    for (let from = 0; from < this.bots.length && this.order === order && (this.phase === "connecting" || this.phase === "sending"); from += batch) {
+    for (let from = 0; from < this.bots.length && this.order === order && (this.phase === Phase.Connecting || this.phase === Phase.Sending); from += batch) {
       try {
         await self.dialBatch(order.runId, from, from + batch);
       } catch (error) {
@@ -89,13 +89,13 @@ export class Swarm extends DurableObject<Env> {
     const headers = new Headers({ Upgrade: "websocket", "Sec-WebSocket-Protocol": "text.ircv3.net" });
 
     const { binding, token } = {
-      nosplit: { binding: this.env.NOSPLIT, token: this.env.LOADTEST_TOKEN_NOSPLIT },
-      "nosplit-dev-limits": { binding: this.env.DEV_LIMITS, token: this.env.LOADTEST_TOKEN_DEV_LIMITS },
-      "excessflood-mock": { binding: this.env.MOCK, token: "" },
+      [Target.Nosplit]: { binding: this.env.NOSPLIT, token: this.env.LOADTEST_TOKEN_NOSPLIT },
+      [Target.DevLimits]: { binding: this.env.DEV_LIMITS, token: this.env.LOADTEST_TOKEN_DEV_LIMITS },
+      [Target.Mock]: { binding: this.env.MOCK, token: "" },
     }[target];
 
     // A binding call carries no request.cf, so nosplit would put every bot in one region; the token lets us name it.
-    if (via === "binding" && token !== "") {
+    if (via === Via.Binding && token !== "") {
       headers.set("X-Loadtest-Token", token);
       headers.set("X-Loadtest-Region", order.region);
     }
@@ -106,7 +106,7 @@ export class Swarm extends DurableObject<Env> {
     bot.dialing(Date.now());
 
     try {
-      const res = await Promise.race([via === "binding" ? binding.fetch(url, init) : fetch(url, init), timeout]);
+      const res = await Promise.race([via === Via.Binding ? binding.fetch(url, init) : fetch(url, init), timeout]);
 
       if (res === null) return this.recorder.error("connect:timeout");
       const ws = res.webSocket;
@@ -163,8 +163,8 @@ export class Swarm extends DurableObject<Env> {
       if (now < sendUntil) void this.redial(this.order, bot);
     }
 
-    if (now >= doneAt) return this.halt("done");
-    this.phase = now < sendFrom ? "connecting" : now < sendUntil ? "sending" : "draining";
+    if (now >= doneAt) return this.halt(Phase.Done);
+    this.phase = now < sendFrom ? Phase.Connecting : now < sendUntil ? Phase.Sending : Phase.Draining;
   }
 
   private halt(phase: Phase): void {

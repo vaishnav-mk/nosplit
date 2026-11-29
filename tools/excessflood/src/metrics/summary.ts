@@ -1,5 +1,5 @@
 import { histogram, mergeWire, quantiles, type Histogram, type Quantiles } from "./histogram.ts";
-import { DM, MAX_DROPS, PHASE_ORDER, type Counts, type Drop, type Phase, type SwarmStats, type Timing } from "./stats.ts";
+import { DM, MAX_DROPS, Phase, PHASE_ORDER, type Counts, type Drop, type SwarmStats, type Timing } from "./stats.ts";
 
 export interface RegionRow {
   readonly region: string;
@@ -85,7 +85,7 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
   addCounts(errors, failures);
   const disconnects = new Map<string, number>();
   const regions = new Map<string, { row: RegionRow; colos: Set<string> }>();
-  let phase: Phase = stats.length === 0 ? "connecting" : "stopped";
+  let phase: Phase = stats.length === 0 ? Phase.Connecting : Phase.Stopped;
 
   for (const s of stats) {
     for (const { key, h } of s.timings) {

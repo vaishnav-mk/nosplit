@@ -1,13 +1,22 @@
 import * as v from "valibot";
 
-export const REGIONS = ["wnam", "enam", "sam", "weur", "eeur", "apac", "oc", "afr", "me"] as const;
+export const Region = { Wnam: "wnam", Enam: "enam", Sam: "sam", Weur: "weur", Eeur: "eeur", Apac: "apac", Oc: "oc", Afr: "afr", Me: "me" } as const;
 
-export type Region = (typeof REGIONS)[number];
+export type Region = (typeof Region)[keyof typeof Region];
+
+export const REGIONS: readonly Region[] = Object.values(Region);
 
 // Worker script names, each with a service binding in wrangler.jsonc. Production must be named explicitly.
-export const TARGETS = ["nosplit-dev-limits", "nosplit", "excessflood-mock"] as const;
+export const Target = { DevLimits: "nosplit-dev-limits", Nosplit: "nosplit", Mock: "excessflood-mock" } as const;
 
-export type Target = (typeof TARGETS)[number];
+export type Target = (typeof Target)[keyof typeof Target];
+
+export const TARGETS: readonly Target[] = Object.values(Target);
+
+// How swarms reach the target: public fetch, or the service binding.
+export const Via = { Fetch: "fetch", Binding: "binding" } as const;
+
+export type Via = (typeof Via)[keyof typeof Via];
 
 const count = (min: number, max: number) => v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max));
 const rate = v.pipe(v.number(), v.minValue(0), v.maxValue(100));
@@ -23,8 +32,8 @@ const RampSchema = v.object({
 
 export const PlanSchema = v.object({
   label: v.pipe(v.string(), v.regex(/^[\w.-]{1,64}$/)),
-  target: v.optional(v.picklist(TARGETS), "nosplit-dev-limits"),
-  via: v.optional(v.picklist(["fetch", "binding"]), "fetch"),
+  target: v.optional(v.picklist(TARGETS), Target.DevLimits),
+  via: v.optional(v.picklist(Object.values(Via)), Via.Fetch),
   bots: count(1, 1_000_000),
   botsPerSwarm: count(1, 5_000),
   regions: v.optional(v.pipe(v.array(v.picklist(REGIONS)), v.minLength(1)), [...REGIONS]),
@@ -100,7 +109,7 @@ export function orders(plan: Plan, runId: string, tag: string, startAt: number):
     runId,
     tag,
     swarm,
-    region: plan.regions[swarm % plan.regions.length] ?? "wnam",
+    region: plan.regions[swarm % plan.regions.length] ?? Region.Wnam,
     firstBot: swarm * per,
     botCount: Math.min(per, plan.bots - swarm * per),
     startAt,

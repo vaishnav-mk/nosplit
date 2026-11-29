@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import { mergeByRegion } from "./merge.ts";
-import type { Region, SwarmOrder } from "./plan.ts";
-import type { Counts, SwarmStats } from "./stats.ts";
+import { mergeByRegion } from "../metrics/merge.ts";
+import type { Counts, SwarmStats } from "../metrics/stats.ts";
+import type { Region, SwarmOrder } from "../plan.ts";
 import type { Swarm } from "./swarm.ts";
 
 export interface SquadStats {

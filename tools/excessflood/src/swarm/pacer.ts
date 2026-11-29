@@ -1,5 +1,5 @@
-import type { BotSpec, Region } from "./plan.ts";
-import { DM, type Recorder } from "./stats.ts";
+import { DM, type Recorder } from "../metrics/stats.ts";
+import type { BotSpec, Region } from "../plan.ts";
 
 export interface Link {
   send(line: string): void;

@@ -13,17 +13,19 @@ export interface Span {
 // Span.fg/bg hold a mIRC colour index (0-99) or, for \x04 hex colours, HEX_COLOUR + 0xRRGGBB.
 export const HEX_COLOUR = 0x1000000;
 
-type Toggle = "bold" | "italic" | "underline" | "strike" | "monospace" | "reverse";
+const Toggle = { Bold: "bold", Italic: "italic", Underline: "underline", Strike: "strike", Monospace: "monospace", Reverse: "reverse" } as const;
+
+type Toggle = (typeof Toggle)[keyof typeof Toggle];
 
 type Style = { -readonly [K in keyof Span]: Span[K] };
 
 const TOGGLES: ReadonlyMap<string, Toggle> = new Map([
-  ["\x02", "bold"],
-  ["\x1d", "italic"],
-  ["\x1f", "underline"],
-  ["\x1e", "strike"],
-  ["\x11", "monospace"],
-  ["\x16", "reverse"],
+  ["\x02", Toggle.Bold],
+  ["\x1d", Toggle.Italic],
+  ["\x1f", Toggle.Underline],
+  ["\x1e", Toggle.Strike],
+  ["\x11", Toggle.Monospace],
+  ["\x16", Toggle.Reverse],
 ]);
 
 const PLAIN: Span = {

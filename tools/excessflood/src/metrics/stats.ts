@@ -1,13 +1,17 @@
 import { histogram, record, toWire, type Histogram, type HistogramWire } from "./histogram.ts";
 
-export type Phase = "connecting" | "sending" | "draining" | "done" | "stopped";
+export const Phase = { Connecting: "connecting", Sending: "sending", Draining: "draining", Done: "done", Stopped: "stopped" } as const;
+
+export type Phase = (typeof Phase)[keyof typeof Phase];
 
 // The sentBy key for DMs, which have one recipient each.
 export const DM = "@dm";
 
-export const PHASE_ORDER: readonly Phase[] = ["connecting", "sending", "draining", "done", "stopped"];
+export const PHASE_ORDER: readonly Phase[] = Object.values(Phase);
 
-export type Timing = "connect" | "register" | "join" | "echo";
+export const Timing = { Connect: "connect", Register: "register", Join: "join", Echo: "echo" } as const;
+
+export type Timing = (typeof Timing)[keyof typeof Timing];
 
 export interface Count {
   readonly key: string;

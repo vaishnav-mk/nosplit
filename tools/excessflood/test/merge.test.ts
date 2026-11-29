@@ -1,9 +1,9 @@
 import { parse } from "valibot";
 import { describe, expect, it } from "vitest";
-import { mergeByRegion } from "../src/merge.ts";
+import { mergeByRegion } from "../src/metrics/merge.ts";
 import { orders, PlanSchema, squadsOf } from "../src/plan.ts";
-import { Recorder } from "../src/stats.ts";
-import { summarize } from "../src/summary.ts";
+import { Recorder } from "../src/metrics/stats.ts";
+import { summarize } from "../src/metrics/summary.ts";
 
 function swarm(index: number, region: string, colo: string, fill: (r: Recorder) => void) {
   const r = new Recorder();

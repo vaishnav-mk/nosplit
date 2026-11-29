@@ -3,9 +3,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
-import { PlanSchema, stepPlans } from "./plan.ts";
-import type { Summary } from "./summary.ts";
-import { judge, live, markdown, type Verdict } from "./table.ts";
+import { Phase } from "./metrics/stats.ts";
+import type { Summary } from "./metrics/summary.ts";
+import { judge, live, markdown, type Verdict } from "./metrics/table.ts";
+import { PlanSchema, stepPlans, Target } from "./plan.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { url: { type: "string" }, poll: { type: "string", default: "3" } } });
@@ -21,7 +22,7 @@ if (planPath === undefined || token === undefined) {
 
 const plan = v.parse(PlanSchema, JSON.parse(readFileSync(planPath, "utf8")));
 
-if (plan.target === "nosplit") console.warn(`\x1b[1;31mWARNING: ${plan.label} load-tests PRODUCTION (target "nosplit"), ${plan.ramp?.max ?? plan.bots} bots.\x1b[0m`);
+if (plan.target === Target.Nosplit) console.warn(`\x1b[1;31mWARNING: ${plan.label} load-tests PRODUCTION (target "nosplit"), ${plan.ramp?.max ?? plan.bots} bots.\x1b[0m`);
 else console.log(`target ${plan.target} via ${plan.via}`);
 
 async function call(method: "GET" | "POST", path: string, body?: string): Promise<Summary | null> {
@@ -62,7 +63,7 @@ for (const step of stepPlans(plan)) {
   const deadline = Date.now() + (step.warmupS + step.durationS + step.drainS + 90) * 1000;
   let summary = started;
 
-  while (summary === null || summary.runId !== runId || (summary.phase !== "done" && summary.phase !== "stopped")) {
+  while (summary === null || summary.runId !== runId || (summary.phase !== Phase.Done && summary.phase !== Phase.Stopped)) {
     await new Promise((resolve) => setTimeout(resolve, Number(values.poll) * 1000));
     summary = Date.now() > deadline ? await call("POST", "/stop") : await call("GET", "/status");
 

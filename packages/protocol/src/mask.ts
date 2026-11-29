@@ -1,7 +1,7 @@
-import { fold, type Casemapping } from "./casemap.ts";
+import { Casemapping, fold } from "./casemap.ts";
 
 // Iterative glob match with single-star backtracking: O(mask * subject) worst case, no regex, no ReDoS.
-export function matchMask(mask: string, subject: string, casemapping: Casemapping = "ascii"): boolean {
+export function matchMask(mask: string, subject: string, casemapping: Casemapping = Casemapping.Ascii): boolean {
   const pattern = Array.from(fold(mask, casemapping));
   const text = Array.from(fold(subject, casemapping));
   let p = 0;

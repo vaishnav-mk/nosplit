@@ -1,5 +1,6 @@
+import type { Ramp } from "../plan.ts";
 import type { Quantiles } from "./histogram.ts";
-import type { Ramp } from "./plan.ts";
+import { Timing } from "./stats.ts";
 import type { Summary } from "./summary.ts";
 
 export interface Verdict {
@@ -78,7 +79,7 @@ export function markdown(label: string, steps: readonly Summary[], verdicts: rea
   lines.push("", "| region | timing | n | p50 | p90 | p99 | max |", "|---|---|---:|---:|---:|---:|---:|");
 
   for (const t of last.regionTimings) {
-    if (t.kind === "register" || t.kind === "join") lines.push(`| ${t.region} | ${t.kind} | ${t.n} | ${t.p50} | ${t.p90} | ${t.p99} | ${t.max} |`);
+    if (t.kind === Timing.Register || t.kind === Timing.Join) lines.push(`| ${t.region} | ${t.kind} | ${t.n} | ${t.p50} | ${t.p90} | ${t.p99} | ${t.max} |`);
   }
 
   lines.push("", "| fault | count |", "|---|---:|");

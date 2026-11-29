@@ -20,13 +20,16 @@
       { "name": "POOL", "class_name": "Pool" },
       { "name": "DIRECTORY", "class_name": "Directory" },
       { "name": "ACCOUNT", "class_name": "Account" }
-    ]
+    ],
+    // Active objects keep their sockets across deploys and take new code when they hibernate, or after a day.
+    // Only a WIRE_VERSION bump restarts them (shared/net/version.ts).
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 }
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Relay", "Channel", "Nick", "Pool", "Directory"] },
     { "tag": "v2", "new_sqlite_classes": ["Account"] }
   ],
-  // Objects compare versions with their callers and restart onto newer code (shared/net/version.ts).
+  // The deploy each object runs, shown by the relay debug view.
   "version_metadata": { "binding": "VERSION" },
   "kv_namespaces": [{ "binding": "TOPOLOGY", "id": "154c4ddb05ea48678290a2ef4f95fd0a" }],
   "vars": { "NETWORK": "nosplit", "SERVER_NAME": "irc.nosplit", "KV_PREFIX": "prod" },

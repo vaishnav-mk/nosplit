@@ -1,6 +1,7 @@
-// Two clients join on the current version; DEPLOY_CMD deploys a new one; then new clients dial in, which makes the
-// relays (and channel) they reach restart onto the new code. The old clients must keep talking with no JOIN/PART/QUIT.
-// DEPLOY_CMD="npx wrangler deploy ..." IRC_URL=wss://nosplit-dev-scale.wishee.workers.dev/irc node test/live/deploy.ts
+// Two clients join; DEPLOY_CMD deploys a new version; then new clients dial in. A code-only deploy leaves the relays
+// running (deferred code updates); one that bumps WIRE_VERSION makes them restart. Either way the old clients must
+// keep talking with no JOIN/PART/QUIT.
+// DEPLOY_CMD="npx wrangler deploy ..." IRC_URL=wss://<worker>.workers.dev/irc node test/live/deploy.ts
 import { execSync } from "node:child_process";
 
 import { Client } from "./client.ts";

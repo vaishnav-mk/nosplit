@@ -166,3 +166,8 @@ export type ChannelFrame =
 
 // A relay that understands batch frames says so when it links.
 export const BATCH_HEADER = "X-Nosplit-Batch";
+
+// Bump when a wire change isn't additive, or needs new request or op kinds on both sides (docs/extending.md).
+// Sessions send it when they dial their relay, relays when they link to a channel; a lower peer restarts.
+export const WIRE_VERSION = 1;
+export const WIRE_HEADER = "X-Nosplit-Wire";

@@ -11,6 +11,7 @@ import { activeWindow, addActive, addTo, closeWindow, disconnected, ensureWindow
 import { HistoryStatus, LineKind, Status, type ClientState, type LineData } from "../state/types.ts";
 import { Connection, type SocketFactory } from "./connection.ts";
 import { Requests, RouteKind } from "./requests.ts";
+import { rejoinOrder, restoreWindows, type Restore } from "./restore.ts";
 import { Store } from "./store.ts";
 
 export interface ClientOptions {
@@ -18,6 +19,7 @@ export interface ClientOptions {
   readonly nick: string;
   readonly realname: string;
   readonly sasl: SaslCredentials | null;
+  readonly restore?: Restore | undefined;
 }
 
 const line = (command: string, ...params: string[]) => format(message(command, params));
@@ -27,12 +29,13 @@ const SASL_DONE = new Set(["902", "903", "904", "905", "906", "907"]);
 export class IrcClient {
   readonly store: Store<ClientState>;
   #caps = initialCaps;
-  #rejoin: string[] = [];
+  #rejoin: string[];
   readonly #conn: Connection;
   readonly #requests: Requests;
 
-  constructor(private readonly options: ClientOptions, open: SocketFactory = (url) => new WebSocket(url, ["text.ircv3.net"])) {
-    this.store = new Store(initialState(options.nick));
+  constructor(readonly options: ClientOptions, open: SocketFactory = (url) => new WebSocket(url, ["text.ircv3.net"])) {
+    this.store = new Store(restoreWindows(initialState(options.nick), options.restore));
+    this.#rejoin = rejoinOrder(options.restore);
     this.#conn = new Connection(options.url, { onOpen: this.#onOpen, onLine: this.#onLine, onClose: this.#onClose }, open);
     this.#requests = new Requests(this.#conn, () => this.#caps.enabled.has(Cap.LabeledResponse));
   }

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ClassicChat } from "./classic/ClassicChat.tsx";
 import { ClassicConnect } from "./classic/ClassicConnect.tsx";
-import { IrcClient } from "./irc/client/client.ts";
+import type { IrcClient } from "./irc/client/client.ts";
 import { Status } from "./irc/state/types.ts";
 import { useClientState } from "./ui/hooks.ts";
 import { StatusFallback } from "./ui/StatusFallback.tsx";
 import { decodeSkin, decodeTheme, Skin, Theme, usePref } from "./ui/prefs.ts";
+import { clearSession, openClient, saveSession } from "./ui/session.ts";
 import type { Appearance, ConnectRequest } from "./ui/types.ts";
 
 // Kumo and its icons are most of the bundle; Classic users never download them.
@@ -20,13 +21,24 @@ interface SessionProps {
 
 function Session({ client, appearance, onClosed }: SessionProps) {
   const state = useClientState(client);
+  // Set when the page goes away, so a refresh keeps the saved session and /quit doesn't.
+  const leaving = useRef(false);
+
+  useEffect(() => client.store.subscribe(() => saveSession(client.options.url, client.store.get())), [client]);
 
   useEffect(() => {
-    if (state.status === Status.Closed) onClosed();
+    if (state.status !== Status.Closed) return;
+
+    if (!leaving.current) clearSession();
+    onClosed();
   }, [state.status, onClosed]);
 
   useEffect(() => {
-    const quit = () => client.stop("Page closed");
+    const quit = () => {
+      leaving.current = true;
+      client.stop("Page closed");
+    };
+
     // Uncaught errors from socket callbacks and event handlers, such as a failed invariant.
     const report = (event: ErrorEvent) => client.report(event.error instanceof Error ? event.error : new Error(event.message));
     window.addEventListener("pagehide", quit);
@@ -47,10 +59,10 @@ function Session({ client, appearance, onClosed }: SessionProps) {
   );
 }
 
-export function App() {
+export function App({ restored }: { readonly restored: IrcClient | null }) {
   const [skin, setSkin] = usePref("skin", decodeSkin);
   const [theme, setTheme] = usePref("theme", decodeTheme);
-  const [client, setClient] = useState<IrcClient | null>(null);
+  const [client, setClient] = useState<IrcClient | null>(restored);
 
   useEffect(() => {
     document.documentElement.dataset.mode = skin === Skin.Classic ? Theme.Dark : theme;
@@ -59,17 +71,11 @@ export function App() {
 
   const appearance: Appearance = { skin, toggleSkin: () => setSkin(skin === Skin.Classic ? Skin.Kumo : Skin.Classic), theme, setTheme };
 
-  const connect = ({ nick, url, sasl }: ConnectRequest) => {
-    const next = new IrcClient({ url, nick, realname: "nosplit web", sasl });
-    next.start();
-    setClient(next);
-  };
-
   const Connect = skin === Skin.Classic ? ClassicConnect : KumoConnect;
 
   return (
     <Suspense fallback={<div className="h-dvh" />}>
-      {client ? <Session client={client} appearance={appearance} onClosed={() => setClient(null)} /> : <Connect appearance={appearance} onConnect={connect} />}
+      {client ? <Session client={client} appearance={appearance} onClosed={() => setClient(null)} /> : <Connect appearance={appearance} onConnect={(request: ConnectRequest) => setClient(openClient(request))} />}
     </Suspense>
   );
 }

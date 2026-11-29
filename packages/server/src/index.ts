@@ -1,11 +1,10 @@
 import hunter2 from "@nosplit/hunter2/wasm/hunter2.wasm";
 
-import { api, sameToken } from "./api.ts";
+import { app } from "./api.ts";
 import { serve } from "./serve.ts";
-import { isolateColo, parseRegion, regionOf } from "./shared/topology/regions.ts";
+import { isolateColo, regionOf } from "./shared/topology/regions.ts";
 import { parsePeer, TcpTransport } from "./transport/tcp.ts";
 import { sniff, type TlsConfig } from "./transport/tls.ts";
-import { pickSubprotocol, WsTransport } from "./transport/ws.ts";
 
 export { Account } from "./objects/account/account.ts";
 
@@ -43,28 +42,5 @@ export default {
     await transport.closed;
   },
 
-  fetch(request, env, ctx) {
-    const { pathname, protocol: scheme } = new URL(request.url);
-
-    if (pathname.startsWith("/api/")) return api(request, env);
-
-    if (pathname !== "/irc") return env.ASSETS.fetch(request);
-
-    if (request.headers.get("Upgrade") !== "websocket") return new Response("IRC over WebSocket: connect with wss", { status: 426 });
-
-    const protocol = pickSubprotocol(request.headers.get("Sec-WebSocket-Protocol"));
-    const { 0: client, 1: server } = new WebSocketPair();
-    const peer = { ip: request.headers.get("CF-Connecting-IP") ?? "", port: 0 };
-    const transport = new WsTransport(server, peer, protocol, scheme === "https:");
-    const headers = new Headers();
-    const colo = request.cf?.colo ?? null;
-    // Load tests over a service binding have no request.cf; with the token they say which region they stand in for.
-    const override = sameToken(request.headers.get("X-Loadtest-Token"), env.LOADTEST_TOKEN) ? parseRegion(request.headers.get("X-Loadtest-Region")) : null;
-
-    if (protocol !== null) headers.set("Sec-WebSocket-Protocol", protocol);
-
-    ctx.waitUntil(serve(transport, env, colo, override ?? regionOf(colo)));
-
-    return new Response(null, { status: 101, webSocket: client, headers });
-  },
+  fetch: app.fetch,
 } satisfies ExportedHandler<Env>;

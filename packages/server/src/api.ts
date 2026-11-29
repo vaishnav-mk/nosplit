@@ -1,5 +1,14 @@
+import { sValidator } from "@hono/standard-validator";
 import { fold } from "@nosplit/protocol";
+import type { Context } from "hono";
+import { Hono } from "hono/tiny";
+import { bearerAuth } from "hono/bearer-auth";
 import { match } from "ts-pattern";
+import * as v from "valibot";
+
+import { serve } from "./serve.ts";
+import { parseRegion, regionOf } from "./shared/topology/regions.ts";
+import { pickSubprotocol, WsTransport } from "./transport/ws.ts";
 
 const encoder = new TextEncoder();
 
@@ -11,49 +20,76 @@ export function sameToken(given: string | null, token: string | undefined): bool
   return expected.length > 0 && offered.length === expected.length && crypto.subtle.timingSafeEqual(offered, expected);
 }
 
-export const ApiRoute = { Stats: "stats", Debug: "debug" } as const;
-
-export type ApiRoute = (typeof ApiRoute)[keyof typeof ApiRoute];
-
 // Objects /api/debug/<object>/<name> can read.
 export const DebugObject = { Relay: "relay", Channel: "channel", Nick: "nick", Pool: "pool", Directory: "directory" } as const;
 
 export type DebugObject = (typeof DebugObject)[keyof typeof DebugObject];
 
-// GET /api/stats; GET /api/debug/<object>/<name> and POST .../restart (relay, channel) behind DEBUG_TOKEN.
-export async function api(request: Request, env: Env): Promise<Response> {
-  const [, , route = "", object = "", ...rest] = new URL(request.url).pathname.split("/");
-  const restart = request.method === "POST" && rest.at(-1) === "restart";
-  const name = decodeURIComponent((restart ? rest.slice(0, -1) : rest).join("/"));
+type App = { Bindings: Env };
 
-  if (route === ApiRoute.Stats) return Response.json(await env.POOL.getByName("pool").stats());
+const OBJECTS = "objects: relay, channel, nick, pool, directory";
+const DebugParamsSchema = v.object({ object: v.enum(DebugObject) });
+const RestartParamsSchema = v.object({ object: v.picklist([DebugObject.Relay, DebugObject.Channel]) });
 
-  if (route !== ApiRoute.Debug) return new Response("not found", { status: 404 });
+// Absent from requests over a service binding.
+const CfSchema = v.object({ colo: v.string() });
 
-  if (!sameToken(request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null, env.DEBUG_TOKEN)) return new Response("unauthorized", { status: 401 });
+// The path is untrusted: anything but a known object gets the 404.
+const knownObject = (result: { readonly success: boolean }, c: Context<App>) => (result.success ? undefined : c.text(OBJECTS, 404));
 
-  // The path is untrusted: anything but a known object falls through to the 404.
-  const stub = restart
-    ? match(object)
-        .with(DebugObject.Relay, () => env.RELAY.getByName(name))
-        .with(DebugObject.Channel, () => env.CHANNEL.getByName(fold(name)))
-        .otherwise(() => null)
-    : null;
+// A bad or missing token, or no Authorization header at all, is a 401 whatever its form.
+const UNAUTHORIZED = { message: (c: Context<App>) => c.text("unauthorized", 401) };
 
-  if (stub !== null) {
+// Every HTTP route. GET /api/stats; GET /api/debug/<object>/<name> and POST .../restart (relay, channel) behind
+// DEBUG_TOKEN; /irc upgrades to IRC over WebSocket; anything else is a static asset.
+export const app = new Hono<App>()
+  .get("/api/stats", async (c) => c.json(await c.env.POOL.getByName("pool").stats()))
+  .use("/api/debug/*", (c, next) =>
+    bearerAuth<App>({ token: c.env.DEBUG_TOKEN, noAuthenticationHeader: UNAUTHORIZED, invalidAuthenticationHeader: UNAUTHORIZED, invalidToken: UNAUTHORIZED })(c, next),
+  )
+  // Names can hold "/"; channels are named by their folded name.
+  .post("/api/debug/:object/:name{.+}/restart", sValidator("param", RestartParamsSchema, knownObject), async (c) => {
+    const name = c.req.param("name") ?? "";
+    const stub = c.req.valid("param").object === DebugObject.Relay ? c.env.RELAY.getByName(name) : c.env.CHANNEL.getByName(fold(name));
+
     const error = await stub.restart().then(
       () => null,
       (reason: Error) => reason.message,
     );
 
-    return Response.json({ restarted: name, error });
-  }
+    return c.json({ restarted: name, error });
+  })
+  .get("/api/debug/:object/:name{.*}?", sValidator("param", DebugParamsSchema, knownObject), async (c) => {
+    const name = c.req.param("name") ?? "";
+    const { env } = c;
 
-  return match(object)
-    .with(DebugObject.Relay, async () => Response.json(await env.RELAY.getByName(name).debug()))
-    .with(DebugObject.Channel, async () => Response.json(await env.CHANNEL.getByName(fold(name)).debug()))
-    .with(DebugObject.Nick, async () => Response.json(await env.NICK.getByName(fold(name)).owner()))
-    .with(DebugObject.Pool, async () => Response.json(await env.POOL.getByName("pool").stats()))
-    .with(DebugObject.Directory, async () => Response.json(await env.DIRECTORY.getByName("directory").list()))
-    .otherwise(async () => new Response("objects: relay, channel, nick, pool, directory", { status: 404 }));
-}
+    return match(c.req.valid("param").object)
+      .with(DebugObject.Relay, async () => c.json(await env.RELAY.getByName(name).debug()))
+      .with(DebugObject.Channel, async () => c.json(await env.CHANNEL.getByName(fold(name)).debug()))
+      .with(DebugObject.Nick, async () => c.json(await env.NICK.getByName(fold(name)).owner()))
+      .with(DebugObject.Pool, async () => c.json(await env.POOL.getByName("pool").stats()))
+      .with(DebugObject.Directory, async () => c.json(await env.DIRECTORY.getByName("directory").list()))
+      .exhaustive();
+  })
+  .all("/api/debug/*", (c) => c.text(OBJECTS, 404))
+  .all("/api/:rest{.*}", (c) => c.text("not found", 404))
+  .all("/irc", (c) => {
+    if (c.req.header("Upgrade") !== "websocket") return c.text("IRC over WebSocket: connect with wss", 426);
+
+    const protocol = pickSubprotocol(c.req.header("Sec-WebSocket-Protocol") ?? null);
+    const { 0: client, 1: server } = new WebSocketPair();
+    const peer = { ip: c.req.header("CF-Connecting-IP") ?? "", port: 0 };
+    const transport = new WsTransport(server, peer, protocol, new URL(c.req.url).protocol === "https:");
+    const headers = new Headers();
+    const { cf } = c.req.raw;
+    const colo = v.is(CfSchema, cf) ? cf.colo : null;
+    // Load tests over a service binding have no request.cf; with the token they say which region they stand in for.
+    const override = sameToken(c.req.raw.headers.get("X-Loadtest-Token"), c.env.LOADTEST_TOKEN) ? parseRegion(c.req.raw.headers.get("X-Loadtest-Region")) : null;
+
+    if (protocol !== null) headers.set("Sec-WebSocket-Protocol", protocol);
+
+    c.executionCtx.waitUntil(serve(transport, c.env, colo, override ?? regionOf(colo)));
+
+    return new Response(null, { status: 101, webSocket: client, headers });
+  })
+  .all("*", (c) => c.env.ASSETS.fetch(c.req.raw));

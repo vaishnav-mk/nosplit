@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import colos from "./colos.json";
 
 export const Region = { Wnam: "wnam", Enam: "enam", Sam: "sam", Weur: "weur", Eeur: "eeur", Apac: "apac", Oc: "oc", Afr: "afr", Me: "me" } as const;
@@ -18,9 +20,11 @@ for (const [colo, entry] of Object.entries(colos)) {
   if (region !== undefined) REGION_OF.set(colo, region);
 }
 
+const RegionSchema = v.enum(Region);
+
 // A region name from an untrusted header, or null.
 export function parseRegion(value: string | null): Region | null {
-  return BY_NAME.get(value ?? "") ?? null;
+  return v.is(RegionSchema, value) ? value : null;
 }
 
 export function regionOf(colo: string | null): Region {

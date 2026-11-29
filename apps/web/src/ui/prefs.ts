@@ -39,10 +39,10 @@ export function usePref<T extends string>(key: string, decode: (stored: string |
   return [value, update];
 }
 
-export const decodeSkin = (stored: string | null): Skin => (stored === "kumo" ? Skin.Kumo : Skin.Classic);
+export const decodeSkin = (stored: string | null): Skin => (stored === Skin.Kumo ? Skin.Kumo : Skin.Classic);
 
 export const decodeTheme = (stored: string | null): Theme =>
-  stored === "light" || stored === "dark" ? stored : matchMedia("(prefers-color-scheme: dark)").matches ? Theme.Dark : Theme.Light;
+  stored === Theme.Light || stored === Theme.Dark ? stored : matchMedia("(prefers-color-scheme: dark)").matches ? Theme.Dark : Theme.Light;
 
 export const decodeText = (stored: string | null): string => stored ?? "";
 
@@ -50,7 +50,7 @@ export const Flag = { On: "on", Off: "off" } as const;
 
 export type Flag = (typeof Flag)[keyof typeof Flag];
 
-export const decodeFlag = (stored: string | null): Flag => (stored === "off" ? Flag.Off : Flag.On);
+export const decodeFlag = (stored: string | null): Flag => (stored === Flag.Off ? Flag.Off : Flag.On);
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
 export const TCP_HOST = "irc.vaishnav.one";

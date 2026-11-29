@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { match } from "ts-pattern";
 import { activeWindow } from "../irc/state/state.ts";
 import { WindowKind } from "../irc/state/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
@@ -31,7 +32,12 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
 
   useEffect(() => input.current?.focus(), [w.id]);
 
-  const topic = w.kind === WindowKind.Channel ? w.topic : w.kind === WindowKind.Query ? w.name : BANNER;
+  const topic = match(w.kind)
+    .with(WindowKind.Channel, () => w.topic)
+    .with(WindowKind.Query, () => w.name)
+    .with(WindowKind.Status, () => BANNER)
+    .exhaustive();
+
   const name = w.kind === WindowKind.Status ? "(status)" : w.name;
 
   return (

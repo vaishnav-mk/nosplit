@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { match, P } from "ts-pattern";
 import { LineKind, type Line } from "../irc/state/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
 import { hhmm } from "../ui/format.ts";
@@ -27,10 +28,6 @@ const DASH = (
   </>
 );
 
-interface LineProps {
-  readonly line: Line;
-}
-
 interface ChildrenProps {
   readonly children: ReactNode;
 }
@@ -52,29 +49,24 @@ function Host({ userhost }: HostProps) {
   );
 }
 
-function Event({ line }: LineProps): ReactNode {
-  switch (line.kind) {
-    case LineKind.Join:
-      return <><Hi>{line.nick}</Hi> <Host userhost={line.userhost} />has joined <B>{line.channel}</B></>;
-    case LineKind.Part:
-      return <><Cy>{line.nick}</Cy> <Host userhost={line.userhost} />has left <B>{line.channel}</B><Reason>{line.reason}</Reason></>;
-    case LineKind.Quit:
-      return <><Cy>{line.nick}</Cy> <Host userhost={line.userhost} />has quit<Reason>{line.reason}</Reason></>;
-    case LineKind.Kick:
-      return <><Hi>{line.nick}</Hi> was kicked from <B>{line.channel}</B> by <B>{line.by}</B><Reason>{line.reason}</Reason></>;
-    case LineKind.Nick:
-      return line.self ? <>You're now known as <Hi>{line.next}</Hi></> : <><Cy>{line.nick}</Cy> is now known as <Hi>{line.next}</Hi></>;
-    case LineKind.Topic:
-      return <><B>{line.nick}</B> changed the topic of <B>{line.channel}</B> to: <Formatted text={line.text} /></>;
-    case LineKind.Mode:
-      return <>mode/<Cy>{line.target}</Cy> [{line.modes}] by <B>{line.by}</B></>;
-    case LineKind.Error:
-      return <span className="text-term-red"><Formatted text={line.text} /></span>;
-    case LineKind.Info:
-      return <Formatted text={line.text} />;
-  }
+type EventLine = Exclude<Line, { kind: typeof LineKind.Message | typeof LineKind.Action | typeof LineKind.Notice | typeof LineKind.Names }>;
 
-  return null;
+interface EventProps {
+  readonly line: EventLine;
+}
+
+function Event({ line }: EventProps): ReactNode {
+  return match(line)
+    .with({ kind: LineKind.Join }, (l) => <><Hi>{l.nick}</Hi> <Host userhost={l.userhost} />has joined <B>{l.channel}</B></>)
+    .with({ kind: LineKind.Part }, (l) => <><Cy>{l.nick}</Cy> <Host userhost={l.userhost} />has left <B>{l.channel}</B><Reason>{l.reason}</Reason></>)
+    .with({ kind: LineKind.Quit }, (l) => <><Cy>{l.nick}</Cy> <Host userhost={l.userhost} />has quit<Reason>{l.reason}</Reason></>)
+    .with({ kind: LineKind.Kick }, (l) => <><Hi>{l.nick}</Hi> was kicked from <B>{l.channel}</B> by <B>{l.by}</B><Reason>{l.reason}</Reason></>)
+    .with({ kind: LineKind.Nick }, (l) => (l.self ? <>You're now known as <Hi>{l.next}</Hi></> : <><Cy>{l.nick}</Cy> is now known as <Hi>{l.next}</Hi></>))
+    .with({ kind: LineKind.Topic }, (l) => <><B>{l.nick}</B> changed the topic of <B>{l.channel}</B> to: <Formatted text={l.text} /></>)
+    .with({ kind: LineKind.Mode }, (l) => <>mode/<Cy>{l.target}</Cy> [{l.modes}] by <B>{l.by}</B></>)
+    .with({ kind: LineKind.Error }, (l) => <span className="text-term-red"><Formatted text={l.text} /></span>)
+    .with({ kind: LineKind.Info }, (l) => <Formatted text={l.text} />)
+    .exhaustive();
 }
 
 interface NamesProps {
@@ -123,25 +115,20 @@ interface ClassicLineProps {
 }
 
 export const ClassicLine = memo(function ClassicLine({ line, query }: ClassicLineProps) {
-  if (line.kind === LineKind.Names) return <Names line={line} />;
+  return match(line)
+    .with({ kind: LineKind.Names }, (l) => <Names line={l} />)
+    .with({ kind: LineKind.Action }, (l) => <Row time={l.time} lead={<span className="text-term-white"> * {l.nick} </span>}><Formatted text={l.text} /></Row>)
+    .with({ kind: LineKind.Notice }, (l) => {
+      const lead = <><span className="text-term-grey">-</span><span className="text-term-magenta">{l.nick}</span><span className="text-term-grey">-</span> </>;
 
-  if (line.kind === LineKind.Message || line.kind === LineKind.Notice || line.kind === LineKind.Action) {
-    const nickClass = line.self ? "text-term-white" : query ? "text-term-red" : line.highlight ? "text-term-yellow" : "";
+      return <Row time={l.time} lead={lead}><Formatted text={l.text} /></Row>;
+    })
+    .with({ kind: LineKind.Message }, (l) => {
+      const nickClass = l.self ? "text-term-white" : query ? "text-term-red" : l.highlight ? "text-term-yellow" : "";
+      const lead = <><span className="text-term-grey">&lt;</span>{l.prefix || " "}<span className={nickClass}>{l.nick}</span><span className="text-term-grey">&gt;</span> </>;
 
-    if (line.kind === LineKind.Action) {
-      return <Row time={line.time} lead={<span className="text-term-white"> * {line.nick} </span>}><Formatted text={line.text} /></Row>;
-    }
-
-    if (line.kind === LineKind.Notice) {
-      const lead = <><span className="text-term-grey">-</span><span className="text-term-magenta">{line.nick}</span><span className="text-term-grey">-</span> </>;
-
-      return <Row time={line.time} lead={lead}><Formatted text={line.text} /></Row>;
-    }
-
-    const lead = <><span className="text-term-grey">&lt;</span>{line.prefix || " "}<span className={nickClass}>{line.nick}</span><span className="text-term-grey">&gt;</span> </>;
-
-    return <Row time={line.time} lead={lead}><Formatted text={line.text} /></Row>;
-  }
-
-  return <Row time={line.time} lead={DASH}><Event line={line} /></Row>;
+      return <Row time={l.time} lead={lead}><Formatted text={l.text} /></Row>;
+    })
+    .with({ kind: P.union(LineKind.Join, LineKind.Part, LineKind.Quit, LineKind.Kick, LineKind.Nick, LineKind.Topic, LineKind.Mode, LineKind.Info, LineKind.Error) }, (l) => <Row time={l.time} lead={DASH}><Event line={l} /></Row>)
+    .exhaustive();
 });

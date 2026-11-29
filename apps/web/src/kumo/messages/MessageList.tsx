@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { cn } from "@cloudflare/kumo";
+import { match } from "ts-pattern";
 import { ArrowsLeftRightIcon, ChatTextIcon, InfoIcon, ProhibitIcon, ShieldIcon, SignInIcon, SignOutIcon, UsersIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { HistoryStatus, LineKind, WindowKind, type IrcWindow } from "../../irc/state/types.ts";
 import { Formatted } from "../../ui/Formatted.tsx";
@@ -11,16 +12,16 @@ import { BlockKind, toBlocks, type Block, type EventLine } from "./blocks.ts";
 import { eventText } from "./eventText.ts";
 
 const ICONS = {
-  join: SignInIcon,
-  part: SignOutIcon,
-  quit: SignOutIcon,
-  kick: ProhibitIcon,
-  nick: ArrowsLeftRightIcon,
-  topic: ChatTextIcon,
-  mode: ShieldIcon,
-  names: UsersIcon,
-  error: WarningCircleIcon,
-  info: InfoIcon,
+  [LineKind.Join]: SignInIcon,
+  [LineKind.Part]: SignOutIcon,
+  [LineKind.Quit]: SignOutIcon,
+  [LineKind.Kick]: ProhibitIcon,
+  [LineKind.Nick]: ArrowsLeftRightIcon,
+  [LineKind.Topic]: ChatTextIcon,
+  [LineKind.Mode]: ShieldIcon,
+  [LineKind.Names]: UsersIcon,
+  [LineKind.Error]: WarningCircleIcon,
+  [LineKind.Info]: InfoIcon,
 };
 
 interface EventRowProps {
@@ -60,9 +61,11 @@ interface BlockViewProps {
 }
 
 function BlockView({ block, status }: BlockViewProps) {
-  if (block.kind === BlockKind.Group) return <MessageGroup nick={block.nick} lines={block.lines} />;
-
-  return block.kind === BlockKind.Presence ? <PresenceRow lines={block.lines} /> : <EventRow line={block.line} server={status} />;
+  return match(block)
+    .with({ kind: BlockKind.Group }, (b) => <MessageGroup nick={b.nick} lines={b.lines} />)
+    .with({ kind: BlockKind.Presence }, (b) => <PresenceRow lines={b.lines} />)
+    .with({ kind: BlockKind.Event }, (b) => <EventRow line={b.line} server={status} />)
+    .exhaustive();
 }
 
 export function MessageList({ window: w, onTop }: MessageListProps) {

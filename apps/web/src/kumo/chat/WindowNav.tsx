@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Badge, Sidebar, useSidebar } from "@cloudflare/kumo";
 import { ChatCircleIcon, HardDrivesIcon, HashIcon, PlusIcon } from "@phosphor-icons/react";
+import { match } from "ts-pattern";
 import type { IrcClient } from "../../irc/client/client.ts";
 import { WindowKind, type ClientState, type IrcWindow } from "../../irc/state/types.ts";
 import { JoinDialog } from "./JoinDialog.tsx";
@@ -12,8 +13,12 @@ interface ItemProps {
 }
 
 function Item({ window: w, active, onSelect }: ItemProps) {
-  const icon = w.kind === WindowKind.Channel ? HashIcon : w.kind === WindowKind.Query ? ChatCircleIcon : HardDrivesIcon;
-  const label = w.kind === WindowKind.Channel ? w.name.replace(/^#/, "") : w.kind === WindowKind.Status ? "Server" : w.name;
+  const [icon, label] = match(w.kind)
+    .with(WindowKind.Channel, () => [HashIcon, w.name.replace(/^#/, "")] as const)
+    .with(WindowKind.Query, () => [ChatCircleIcon, w.name] as const)
+    .with(WindowKind.Status, () => [HardDrivesIcon, "Server"] as const)
+    .exhaustive();
+
   const count = w.highlights || w.unread;
 
   return (

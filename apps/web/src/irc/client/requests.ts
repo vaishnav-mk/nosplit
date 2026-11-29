@@ -1,4 +1,5 @@
 import type { Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 import { Batches, BatchResultKind } from "./batches.ts";
 
 /** Where a labeled reply goes, and whether its errors are ours to hide (requests the user didn't type). */
@@ -61,28 +62,28 @@ export class Requests {
   }
 
   route(msg: Message): Route {
-    const batch = this.#batches.accept(msg);
+    return match(this.#batches.accept(msg))
+      .with({ kind: BatchResultKind.Held }, (): Route => ({ kind: RouteKind.Drop }))
+      .with({ kind: BatchResultKind.Closed }, (batch): Route => {
+        this.#labels.delete(batch.label);
 
-    if (batch.kind === BatchResultKind.Held) return { kind: RouteKind.Drop };
+        return batch.history ? { kind: RouteKind.History, ...batch.history } : { kind: RouteKind.Drop };
+      })
+      .with({ kind: BatchResultKind.Line }, (batch): Route => {
+        const origin = this.#labels.get(batch.label);
 
-    if (batch.kind === BatchResultKind.Closed) {
-      this.#labels.delete(batch.label);
+        if (msg.tags.has("label")) this.#labels.delete(batch.label);
 
-      return batch.history ? { kind: RouteKind.History, ...batch.history } : { kind: RouteKind.Drop };
-    }
+        if (origin?.quiet && (msg.command === "FAIL" || /^[45]\d\d$/.test(msg.command))) return msg.params[0] === "CHATHISTORY" ? { kind: RouteKind.Failed, window: origin.window } : { kind: RouteKind.Drop };
 
-    const origin = this.#labels.get(batch.label);
+        if (this.#modeQueries > 0 && (msg.command === "324" || (msg.command === "421" && msg.params[1] === "MODE"))) {
+          this.#modeQueries--;
 
-    if (msg.tags.has("label")) this.#labels.delete(batch.label);
+          if (msg.command === "421") return { kind: RouteKind.Drop };
+        }
 
-    if (origin?.quiet && (msg.command === "FAIL" || /^[45]\d\d$/.test(msg.command))) return msg.params[0] === "CHATHISTORY" ? { kind: RouteKind.Failed, window: origin.window } : { kind: RouteKind.Drop };
-
-    if (this.#modeQueries > 0 && (msg.command === "324" || (msg.command === "421" && msg.params[1] === "MODE"))) {
-      this.#modeQueries--;
-
-      if (msg.command === "421") return { kind: RouteKind.Drop };
-    }
-
-    return { kind: RouteKind.Line, window: origin?.window };
+        return { kind: RouteKind.Line, window: origin?.window };
+      })
+      .exhaustive();
   }
 }

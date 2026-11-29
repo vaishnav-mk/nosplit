@@ -1,4 +1,5 @@
 import { format, message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 import { WindowKind, type IrcWindow } from "../state/types.ts";
 
 export const EffectKind = {
@@ -68,19 +69,16 @@ export function runInput(input: string, ctx: CommandContext): readonly Effect[] 
   const name = (space < 0 ? input.slice(1) : input.slice(1, space)).toLowerCase();
   const args = space < 0 ? "" : input.slice(space + 1);
 
-  switch (name) {
-    case "join":
-    case "j": {
+  return match(name)
+    .with("join", "j", () => {
       const [channels = "", key] = words(args, 1);
 
       if (channels === "") return [error("Usage: /join #channel [key]")];
       const list = channels.split(",").map((c) => (isChan(c) ? c : `#${c}`)).join(",");
 
       return [key ? send("JOIN", list, key) : send("JOIN", list)];
-    }
-
-    case "part":
-    case "leave": {
+    })
+    .with("part", "leave", () => {
       const [first = "", ...rest] = words(args, 1);
       const named = isChan(first);
       const channel = named ? first : channelHere;
@@ -89,29 +87,23 @@ export function runInput(input: string, ctx: CommandContext): readonly Effect[] 
       if (!channel) return [error("Usage: /part #channel [reason]")];
 
       return [reason ? send("PART", channel, reason) : send("PART", channel)];
-    }
-
-    case "msg":
-    case "query": {
+    })
+    .with("msg", "query", () => {
       const [target = "", text = ""] = words(args, 1);
 
       if (target === "") return [error(`Usage: /${name} <nick> [message]`)];
       const opens: Effect[] = name === "query" ? [{ kind: EffectKind.Open, name: target }] : [];
 
       return text ? [...opens, { kind: EffectKind.Say, target, text, action: false }] : opens;
-    }
-
-    case "me":
-      return here ? [{ kind: EffectKind.Say, target: here, text: args, action: true }] : [error("/me needs a channel or query")];
-    case "notice": {
+    })
+    .with("me", () => (here ? [{ kind: EffectKind.Say, target: here, text: args, action: true }] : [error("/me needs a channel or query")]))
+    .with("notice", () => {
       const [target = "", text = ""] = words(args, 1);
 
       return target && text ? [send("NOTICE", target, text)] : [error("Usage: /notice <target> <message>")];
-    }
-
-    case "nick":
-      return args.trim() ? [send("NICK", args.trim())] : [error("Usage: /nick <newnick>")];
-    case "topic": {
+    })
+    .with("nick", () => (args.trim() ? [send("NICK", args.trim())] : [error("Usage: /nick <newnick>")]))
+    .with("topic", () => {
       const [first = "", rest = ""] = words(args, 1);
       const named = isChan(first);
       const channel = named ? first : channelHere;
@@ -120,24 +112,19 @@ export function runInput(input: string, ctx: CommandContext): readonly Effect[] 
       if (!channel) return [error("Usage: /topic #channel [topic]")];
 
       return [text ? send("TOPIC", channel, text) : send("TOPIC", channel)];
-    }
-
-    case "whois":
-    case "wi": {
+    })
+    .with("whois", "wi", () => {
       const nick = args.trim() || (w.kind === WindowKind.Query ? w.name : "");
 
       return nick ? [send("WHOIS", nick)] : [error("Usage: /whois <nick>")];
-    }
-
-    case "names": {
+    })
+    .with("names", () => {
       const channel = args.trim() || channelHere;
 
       return channel ? [send("NAMES", channel)] : [error("Usage: /names #channel")];
-    }
-
-    case "list":
-      return [args.trim() ? send("LIST", ...args.trim().split(/\s+/)) : send("LIST")];
-    case "mode": {
+    })
+    .with("list", () => [args.trim() ? send("LIST", ...args.trim().split(/\s+/)) : send("LIST")])
+    .with("mode", () => {
       const parts = args.trim().split(/\s+/).filter((p) => p !== "");
       const first = parts[0] ?? "";
       const target = first === "" || /^[+-]/.test(first) ? channelHere : null;
@@ -145,10 +132,8 @@ export function runInput(input: string, ctx: CommandContext): readonly Effect[] 
       if (target) return [send("MODE", target, ...parts)];
 
       return first ? [send("MODE", ...parts)] : [error("Usage: /mode [target] <modes>")];
-    }
-
-    case "kick":
-    case "k": {
+    })
+    .with("kick", "k", () => {
       const [first = "", ...rest] = words(args, 1);
       const named = isChan(first);
       const [nick = "", reason = ""] = named ? words(rest.join(" "), 1) : [first, rest.join(" ")];
@@ -157,31 +142,17 @@ export function runInput(input: string, ctx: CommandContext): readonly Effect[] 
       if (!channel || nick === "") return [error("Usage: /kick [#channel] <nick> [reason]")];
 
       return [reason ? send("KICK", channel, nick, reason) : send("KICK", channel, nick)];
-    }
-
-    case "away":
-      return [args.trim() ? send("AWAY", args) : send("AWAY")];
-    case "quit":
-    case "exit":
-      return [{ kind: EffectKind.Quit, reason: args || "Leaving" }];
-    case "raw":
-    case "quote":
-      return args.trim() ? [{ kind: EffectKind.Send, line: args.trim() }] : [error("Usage: /raw <line>")];
-    case "close":
-    case "wc": {
+    })
+    .with("away", () => [args.trim() ? send("AWAY", args) : send("AWAY")])
+    .with("quit", "exit", () => [{ kind: EffectKind.Quit, reason: args || "Leaving" }])
+    .with("raw", "quote", () => (args.trim() ? [{ kind: EffectKind.Send, line: args.trim() }] : [error("Usage: /raw <line>")]))
+    .with("close", "wc", () => {
       const parts: Effect[] = channelHere && w.joined ? [send("PART", channelHere)] : [];
 
       return [...parts, { kind: EffectKind.Close }];
-    }
-
-    case "clear":
-      return [{ kind: EffectKind.Clear }];
-    case "window":
-    case "win":
-      return [{ kind: EffectKind.Window, target: args.trim().replace(/^goto\s+/, "") }];
-    case "help":
-      return [{ kind: EffectKind.Info, text: HELP }];
-  }
-
-  return [error(`Unknown command: ${name}`)];
+    })
+    .with("clear", () => [{ kind: EffectKind.Clear }])
+    .with("window", "win", () => [{ kind: EffectKind.Window, target: args.trim().replace(/^goto\s+/, "") }])
+    .with("help", () => [{ kind: EffectKind.Info, text: HELP }])
+    .otherwise(() => [error(`Unknown command: ${name}`)]);
 }

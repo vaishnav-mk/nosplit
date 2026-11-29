@@ -1,4 +1,4 @@
-import { fold } from "@nosplit/protocol";
+import { defined, fold } from "@nosplit/protocol";
 import { defaultServer } from "./isupport.ts";
 import { HistoryStatus, LineKind, Status, WindowKind, type Activity, type ClientState, type IrcWindow, type LineData, type SpokenData } from "./types.ts";
 
@@ -54,7 +54,7 @@ export function findWindow(state: ClientState, id: string): IrcWindow | undefine
 }
 
 export function activeWindow(state: ClientState): IrcWindow {
-  return findWindow(state, state.active) ?? emptyWindow(STATUS_ID, "status", WindowKind.Status);
+  return defined(findWindow(state, state.active), `active window ${state.active} exists`);
 }
 
 /** Returns the id of the window for `name`, creating it if needed. */
@@ -121,7 +121,7 @@ export function closeWindow(state: ClientState, id: string): ClientState {
 
   const index = state.windows.findIndex((w) => w.id === id);
   const windows = state.windows.filter((w) => w.id !== id);
-  const fallback = windows[Math.max(0, index - 1)]?.id ?? STATUS_ID;
+  const fallback = defined(windows[Math.max(0, index - 1)], "the status window is never closed").id;
 
   return state.active === id ? setActive({ ...state, windows }, fallback) : { ...state, windows };
 }

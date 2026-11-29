@@ -1,5 +1,6 @@
 import { Badge, Button, Sidebar } from "@cloudflare/kumo";
 import { UsersIcon } from "@phosphor-icons/react";
+import { match } from "ts-pattern";
 import { Status, WindowKind, type ClientState, type IrcWindow } from "../../irc/state/types.ts";
 import { Formatted } from "../../ui/Formatted.tsx";
 import type { Appearance } from "../../ui/types.ts";
@@ -15,7 +16,12 @@ interface ChatHeaderProps {
 
 export function ChatHeader({ state, window: w, appearance, membersOpen, onToggleMembers }: ChatHeaderProps) {
   const title = w.kind === WindowKind.Status ? state.server.network || state.server.name || "Server" : w.name;
-  const subtitle = w.kind === WindowKind.Channel ? w.topic : w.kind === WindowKind.Query ? "Direct message" : "Server messages and command output";
+
+  const subtitle = match(w.kind)
+    .with(WindowKind.Channel, () => w.topic)
+    .with(WindowKind.Query, () => "Direct message")
+    .with(WindowKind.Status, () => "Server messages and command output")
+    .exhaustive();
 
   return (
     <header className="flex h-[58px] shrink-0 items-center gap-1 border-b border-kumo-line px-2 sm:px-3">

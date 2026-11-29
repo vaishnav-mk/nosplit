@@ -1,7 +1,8 @@
+import { defined } from "@nosplit/protocol";
 import type { ReactNode } from "react";
 import type { IrcClient } from "../irc/client/client.ts";
 import { activeWindow, idOf } from "../irc/state/state.ts";
-import { Status, WindowKind, type ClientState } from "../irc/state/types.ts";
+import { Status, WindowKind, type Activity, type ClientState } from "../irc/state/types.ts";
 import { hhmm } from "../ui/format.ts";
 import { useNow } from "../ui/hooks.ts";
 
@@ -33,7 +34,7 @@ const Mode = ({ modes }: ModeProps) =>
     </>
   );
 
-const ACT = ["", "text-term-cyan", "text-term-white", "text-term-magenta"];
+const ACT = { 0: "", 1: "text-term-cyan", 2: "text-term-white", 3: "text-term-magenta" } satisfies Record<Activity, string>;
 
 interface StatusBarProps {
   readonly client: IrcClient;
@@ -45,7 +46,7 @@ export function StatusBar({ client, state }: StatusBarProps) {
   const w = activeWindow(state);
   const number = state.windows.indexOf(w) + 1;
   const prefix = w.members.get(idOf(state, state.nick))?.prefixes.charAt(0) ?? "";
-  const next = state.windows[number % state.windows.length];
+  const next = defined(state.windows[number % state.windows.length], "the active window is one of the windows");
   const active = state.windows.flatMap((win, i) => (win.activity > 0 ? [{ win, n: i + 1 }] : []));
 
   return (
@@ -62,7 +63,7 @@ export function StatusBar({ client, state }: StatusBarProps) {
         </>
       )}
       <Item>
-        <button type="button" className="cursor-pointer" aria-label="Next window" onClick={() => next && client.activate(next.id)}>
+        <button type="button" className="cursor-pointer" aria-label="Next window" onClick={() => client.activate(next.id)}>
           {number}
           {w.kind === WindowKind.Status ? "" : `:${w.name}`}
           <Mode modes={w.modes} />
@@ -76,7 +77,7 @@ export function StatusBar({ client, state }: StatusBarProps) {
               {i > 0 && <span className="text-term-cyan">,</span>}
               <button
                 type="button"
-                className={`cursor-pointer ${ACT[win.activity] ?? ""}`}
+                className={`cursor-pointer ${ACT[win.activity]}`}
                 aria-label={`Window ${n}, ${win.name}`}
                 onClick={() => client.activate(win.id)}
               >

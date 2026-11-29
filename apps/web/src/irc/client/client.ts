@@ -1,4 +1,5 @@
 import { format, formatCtcp, message, parse, parseSource, splitText, type Message } from "@nosplit/protocol";
+import { match, P } from "ts-pattern";
 import { handle } from "../handlers/handle.ts";
 import { applyHistory, beforeRequest, latestRequest, setHistory } from "../handlers/history.ts";
 import { prefixOf } from "../handlers/messages.ts";
@@ -46,6 +47,12 @@ export class IrcClient {
     this.#conn.stop();
   }
 
+  /** A broken invariant: logged, and said in the status window instead of leaving a blank screen. */
+  report(error: Error): void {
+    console.error(error);
+    this.store.set(addTo(this.store.get(), "", { kind: LineKind.Error, text: `Internal error: ${error.message}` }, Date.now()));
+  }
+
   activate(id: string): void {
     this.store.set(setActive(this.store.get(), id));
   }
@@ -74,36 +81,26 @@ export class IrcClient {
     const state = this.store.get();
     const now = Date.now();
 
-    switch (effect.kind) {
-      case EffectKind.Send:
-        if (!this.#requests.send(effect.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: LineKind.Error, text: "Not connected" }, now));
-
-        return;
-      case EffectKind.Say:
-        return this.#say(effect.target, effect.text, effect.action);
-      case EffectKind.Open: {
-        const [next, id] = ensureWindow(state, effect.name);
+    match(effect)
+      .with({ kind: EffectKind.Send }, (e) => {
+        if (!this.#requests.send(e.line, { window: state.active, quiet: false })) this.store.set(addActive(state, { kind: LineKind.Error, text: "Not connected" }, now));
+      })
+      .with({ kind: EffectKind.Say }, (e) => this.#say(e.target, e.text, e.action))
+      .with({ kind: EffectKind.Open }, (e) => {
+        const [next, id] = ensureWindow(state, e.name);
         this.store.set(setActive(next, id));
 
-        return next === state ? undefined : this.#fetch(latestRequest(effect.name), id);
-      }
-
-      case EffectKind.Close:
-        return this.store.set(closeWindow(state, state.active));
-      case EffectKind.Clear:
-        return this.store.set(updateWindow(state, state.active, (w) => ({ ...w, lines: [] })));
-      case EffectKind.Window: {
-        const target = state.windows[Number(effect.target) - 1] ?? findWindow(state, idOf(state, effect.target));
-
-        return this.store.set(target ? setActive(state, target.id) : addActive(state, { kind: LineKind.Error, text: `No window ${effect.target}` }, now));
-      }
-
-      case EffectKind.Quit:
-        return this.stop(effect.reason);
-      case EffectKind.Error:
-      case EffectKind.Info:
-        return this.store.set(addActive(state, { kind: effect.kind, text: effect.text }, now));
-    }
+        if (next !== state) this.#fetch(latestRequest(e.name), id);
+      })
+      .with({ kind: EffectKind.Close }, () => this.store.set(closeWindow(state, state.active)))
+      .with({ kind: EffectKind.Clear }, () => this.store.set(updateWindow(state, state.active, (w) => ({ ...w, lines: [] }))))
+      .with({ kind: EffectKind.Window }, (e) => {
+        const target = state.windows[Number(e.target) - 1] ?? findWindow(state, idOf(state, e.target));
+        this.store.set(target ? setActive(state, target.id) : addActive(state, { kind: LineKind.Error, text: `No window ${e.target}` }, now));
+      })
+      .with({ kind: EffectKind.Quit }, (e) => this.stop(e.reason))
+      .with({ kind: P.union(EffectKind.Error, EffectKind.Info) }, (e) => this.store.set(addActive(state, { kind: e.kind, text: e.text }, now)))
+      .exhaustive();
   }
 
   #say(target: string, text: string, action: boolean): void {
@@ -142,16 +139,17 @@ export class IrcClient {
     const msg = parse(raw);
 
     if (!msg) return;
-    const route = this.#requests.route(msg);
 
-    if (route.kind === RouteKind.Drop) return;
-
-    if (route.kind === RouteKind.History) return this.store.set(applyHistory(this.store.get(), route.target, route.msgs, Date.now()));
-
-    if (route.kind === RouteKind.Failed) return this.store.set(setHistory(this.store.get(), route.window, HistoryStatus.Done));
-    this.#react(msg);
-    this.#fold(msg, route.window);
-    this.#after(msg);
+    match(this.#requests.route(msg))
+      .with({ kind: RouteKind.Drop }, () => undefined)
+      .with({ kind: RouteKind.History }, (r) => this.store.set(applyHistory(this.store.get(), r.target, r.msgs, Date.now())))
+      .with({ kind: RouteKind.Failed }, (r) => this.store.set(setHistory(this.store.get(), r.window, HistoryStatus.Done)))
+      .with({ kind: RouteKind.Line }, (r) => {
+        this.#react(msg);
+        this.#fold(msg, r.window);
+        this.#after(msg);
+      })
+      .exhaustive();
   };
 
   /** CAP and SASL steps, then the automatic replies. */

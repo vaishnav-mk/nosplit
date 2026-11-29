@@ -1,4 +1,5 @@
 import { format, formatCtcp, message, parseCtcp, parseSource, type Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 import { isChannel } from "../state/state.ts";
 import { Status, type ClientState } from "../state/types.ts";
 import { plainPayload, type SaslCredentials } from "./sasl.ts";
@@ -13,15 +14,12 @@ const CTCP = new Map([
 export function autoReplies(state: ClientState, msg: Message, sasl: SaslCredentials | null): readonly string[] {
   const [first = "", second = ""] = msg.params;
 
-  switch (msg.command) {
-    case "PING":
-      return [format(message("PONG", msg.params))];
-    case "AUTHENTICATE":
-      return first === "+" && sasl ? plainPayload(sasl) : [];
-    case "433":
-      // Only before 001: afterwards a taken nick is the user's to resolve.
-      return state.status === Status.Connected ? [] : [format(message("NICK", [`${(second || state.nick).slice(0, 28)}_`]))];
-    case "PRIVMSG": {
+  return match(msg.command)
+    .with("PING", () => [format(message("PONG", msg.params))])
+    .with("AUTHENTICATE", () => (first === "+" && sasl ? plainPayload(sasl) : []))
+    // Only before 001: afterwards a taken nick is the user's to resolve.
+    .with("433", () => (state.status === Status.Connected ? [] : [format(message("NICK", [`${(second || state.nick).slice(0, 28)}_`]))]))
+    .with("PRIVMSG", () => {
       const ctcp = parseCtcp(second);
       const from = parseSource(msg.source ?? "")?.nick;
 
@@ -29,8 +27,6 @@ export function autoReplies(state: ClientState, msg: Message, sasl: SaslCredenti
       const text = ctcp.command === "PING" ? ctcp.text : CTCP.get(ctcp.command)?.();
 
       return text === undefined ? [] : [format(message("NOTICE", [from, formatCtcp({ command: ctcp.command, text })]))];
-    }
-  }
-
-  return [];
+    })
+    .otherwise(() => []);
 }

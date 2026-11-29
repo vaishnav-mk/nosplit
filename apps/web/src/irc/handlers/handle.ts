@@ -1,4 +1,5 @@
 import type { Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 import { addTo } from "../state/state.ts";
 import { LineKind, type ClientState } from "../state/types.ts";
 import { handleAway, handleJoin, handleKick, handleNick, handlePart, handleQuit, handleTopic } from "./membership.ts";
@@ -17,45 +18,19 @@ export function timeOf(msg: Message, now: number): number {
 export function handle(state: ClientState, msg: Message, now: number): ClientState {
   const time = timeOf(msg, now);
 
-  switch (msg.command) {
-    case "PRIVMSG":
-    case "NOTICE":
-      return handleMessage(state, msg, time);
-    case "JOIN":
-      return handleJoin(state, msg, time);
-    case "PART":
-      return handlePart(state, msg, time);
-    case "KICK":
-      return handleKick(state, msg, time);
-    case "QUIT":
-      return handleQuit(state, msg, time);
-    case "NICK":
-      return handleNick(state, msg, time);
-    case "AWAY":
-      return handleAway(state, msg);
-    case "TOPIC":
-      return handleTopic(state, msg, time);
-    case "MODE":
-      return handleMode(state, msg.params, msg.source ?? "", time);
-    case "ERROR":
-      return addTo(state, "", { kind: LineKind.Error, text: msg.params[0] ?? "Closing link" }, time);
-    case "CAP":
-    case "ACK":
-    case "AUTHENTICATE":
-    case "PING":
-    case "PONG":
-    case "BATCH":
-    case "CHGHOST":
-    case "ACCOUNT":
-    case "SETNAME":
-      return state;
-    case "FAIL":
-    case "WARN":
-    case "NOTE":
-      return addTo(state, "", { kind: msg.command === "FAIL" ? LineKind.Error : LineKind.Info, text: msg.params.at(-1) ?? "" }, time);
-  }
-
-  if (/^\d{3}$/.test(msg.command)) return handleNumeric(state, msg, time);
-
-  return addTo(state, "", { kind: LineKind.Info, text: `${msg.command} ${msg.params.join(" ")}` }, time);
+  return match(msg.command)
+    .with("PRIVMSG", "NOTICE", () => handleMessage(state, msg, time))
+    .with("JOIN", () => handleJoin(state, msg, time))
+    .with("PART", () => handlePart(state, msg, time))
+    .with("KICK", () => handleKick(state, msg, time))
+    .with("QUIT", () => handleQuit(state, msg, time))
+    .with("NICK", () => handleNick(state, msg, time))
+    .with("AWAY", () => handleAway(state, msg))
+    .with("TOPIC", () => handleTopic(state, msg, time))
+    .with("MODE", () => handleMode(state, msg.params, msg.source ?? "", time))
+    .with("ERROR", () => addTo(state, "", { kind: LineKind.Error, text: msg.params[0] ?? "Closing link" }, time))
+    .with("CAP", "ACK", "AUTHENTICATE", "PING", "PONG", "BATCH", "CHGHOST", "ACCOUNT", "SETNAME", () => state)
+    .with("FAIL", "WARN", "NOTE", (command) => addTo(state, "", { kind: command === "FAIL" ? LineKind.Error : LineKind.Info, text: msg.params.at(-1) ?? "" }, time))
+    .when((command) => /^\d{3}$/.test(command), () => handleNumeric(state, msg, time))
+    .otherwise(() => addTo(state, "", { kind: LineKind.Info, text: `${msg.command} ${msg.params.join(" ")}` }, time));
 }

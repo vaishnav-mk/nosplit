@@ -1,4 +1,5 @@
 import type { Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 import { applyIsupport, splitPrefixed } from "../state/isupport.ts";
 import { memberTotals, sortMembers } from "../state/members.ts";
 import { addActive, addLine, addTo, findWindow, idOf, updateWindow } from "../state/state.ts";
@@ -74,87 +75,50 @@ export function handleNumeric(state: ClientState, msg: Message, time: number): C
   const info = (text: string) => addTo(state, "", { kind: LineKind.Info, text }, time);
   const active = (text: string) => addActive(state, { kind: LineKind.Info, text }, time);
 
-  switch (msg.command) {
-    case "001":
-      return addTo({ ...state, nick: msg.params[0] ?? state.nick, server: { ...state.server, name: msg.source ?? "" } }, "", { kind: LineKind.Info, text: last }, time);
-    case "005": {
+  return match(msg.command)
+    .with("001", () => addTo({ ...state, nick: msg.params[0] ?? state.nick, server: { ...state.server, name: msg.source ?? "" } }, "", { kind: LineKind.Info, text: last }, time))
+    .with("005", () => {
       const tokens = rest.slice(0, -1);
 
       return addTo({ ...state, server: applyIsupport(state.server, tokens) }, "", { kind: LineKind.Info, text: `${tokens.join(" ")} are supported by this server` }, time);
-    }
-
-    case "221":
-      return { ...state, userModes: a.replace(/[+-]/g, "") };
-    case "301":
-      return active(`${a} is away: ${b}`);
-    case "305":
-    case "306":
-      return addActive({ ...state, away: msg.command === "306" }, { kind: LineKind.Info, text: last }, time);
-    case "311":
-      return addActive(active(`${a} [${b}@${c}]`), { kind: LineKind.Info, text: ` ircname  : ${last}` }, time);
-    case "317":
-      return active(` idle     : ${duration(Number(b))}${rest[3] ? ` [signon: ${date(c)}]` : ""}`);
-    case "318":
-      return active("End of WHOIS");
-    case "321":
-      return state;
-    case "322":
-      return info(`${a.padEnd(20)} ${b.padStart(4)} ${c}`);
-    case "324":
-      return joinedWindow(state, a) ? setChannelModes(state, a, rest.slice(1)) : active(`mode/${a} [${rest.slice(1).join(" ")}]`);
-    case "329":
-      return toChannel(state, a, `Channel ${a} created ${date(b)}`, time);
-    case "331":
-      return toChannel(state, a, `No topic set for ${a}`, time);
-    case "332": {
-      const next = updateWindow(state, idOf(state, a), (w) => ({ ...w, topic: b }));
-
-      return toChannel(next, a, `Topic for ${a}: ${b}`, time);
-    }
-
-    case "333": {
+    })
+    .with("221", () => ({ ...state, userModes: a.replace(/[+-]/g, "") }))
+    .with("301", () => active(`${a} is away: ${b}`))
+    .with("305", "306", (command) => addActive({ ...state, away: command === "306" }, { kind: LineKind.Info, text: last }, time))
+    .with("311", () => addActive(active(`${a} [${b}@${c}]`), { kind: LineKind.Info, text: ` ircname  : ${last}` }, time))
+    .with("317", () => active(` idle     : ${duration(Number(b))}${rest[3] ? ` [signon: ${date(c)}]` : ""}`))
+    .with("318", () => active("End of WHOIS"))
+    .with("321", "908", () => state)
+    .with("322", () => info(`${a.padEnd(20)} ${b.padStart(4)} ${c}`))
+    .with("324", () => (joinedWindow(state, a) ? setChannelModes(state, a, rest.slice(1)) : active(`mode/${a} [${rest.slice(1).join(" ")}]`)))
+    .with("329", () => toChannel(state, a, `Channel ${a} created ${date(b)}`, time))
+    .with("331", () => toChannel(state, a, `No topic set for ${a}`, time))
+    .with("332", () => toChannel(updateWindow(state, idOf(state, a), (w) => ({ ...w, topic: b })), a, `Topic for ${a}: ${b}`, time))
+    .with("333", () => {
       const [nick = b, host] = b.split("!");
 
       return toChannel(state, a, `Topic set by ${nick}${host ? ` [${host}]` : ""} [${date(c)}]`, time);
-    }
+    })
+    .with("353", () => names(state, b, c.split(" ").filter((n) => n !== ""), time))
+    .with("366", () => endOfNames(state, a, time))
+    .with("265", "266", "900", "903", () => info(last))
+    .with("433", () => active(`Nick ${a} is already in use`))
+    .with("376", "422", () => (state.windows.some((w) => w.kind !== WindowKind.Status) ? info(last) : addTo(info(last), "", { kind: LineKind.Info, text: "Type /join #channel to join a channel, or /help." }, time)))
+    .with("312", () => active(` server   : ${b} [${c}]`))
+    .with("902", "904", "905", "906", () => addTo(state, "", { kind: LineKind.Error, text: last }, time))
+    .otherwise((command) => {
+      const whois = WHOIS.get(command);
 
-    case "353":
-      return names(state, b, c.split(" ").filter((n) => n !== ""), time);
-    case "366":
-      return endOfNames(state, a, time);
-    case "265":
-    case "266":
-      return info(last);
-    case "433":
-      return active(`Nick ${a} is already in use`);
-    case "376":
-    case "422":
-      return state.windows.some((w) => w.kind !== WindowKind.Status) ? info(last) : addTo(info(last), "", { kind: LineKind.Info, text: "Type /join #channel to join a channel, or /help." }, time);
-    case "312":
-      return active(` server   : ${b} [${c}]`);
-    case "900":
-    case "903":
-      return info(last);
-    case "902":
-    case "904":
-    case "905":
-    case "906":
-      return addTo(state, "", { kind: LineKind.Error, text: last }, time);
-    case "908":
-      return state;
-  }
+      if (whois) return active(` ${whois} : ${rest.slice(1).join(" ")}`);
 
-  const whois = WHOIS.get(msg.command);
+      const code = Number(command);
 
-  if (whois) return active(` ${whois} : ${rest.slice(1).join(" ")}`);
+      if (code >= 400 && code < 600) {
+        const middle = rest.slice(0, -1).join(" ");
 
-  const code = Number(msg.command);
+        return addActive(state, { kind: LineKind.Error, text: middle ? `${middle}: ${last}` : last }, time);
+      }
 
-  if (code >= 400 && code < 600) {
-    const middle = rest.slice(0, -1).join(" ");
-
-    return addActive(state, { kind: LineKind.Error, text: middle ? `${middle}: ${last}` : last }, time);
-  }
-
-  return info(rest.join(" "));
+      return info(rest.join(" "));
+    });
 }

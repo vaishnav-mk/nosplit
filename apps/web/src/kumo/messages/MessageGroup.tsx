@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { cn } from "@cloudflare/kumo";
+import { defined } from "@nosplit/protocol";
 import { LineKind } from "../../irc/state/types.ts";
 import { Formatted } from "../../ui/Formatted.tsx";
 import { hhmm } from "../../ui/format.ts";
@@ -12,9 +13,7 @@ interface MessageGroupProps {
 }
 
 export const MessageGroup = memo(function MessageGroup({ nick, lines }: MessageGroupProps) {
-  const first = lines[0];
-
-  if (!first) return null;
+  const first = defined(lines[0], "a group starts with a line");
 
   return (
     <article className="flex gap-3 px-4 pt-3 pb-0.5" aria-label={`${nick} at ${hhmm(first.time)}`}>

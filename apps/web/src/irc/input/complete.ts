@@ -1,3 +1,5 @@
+import { defined } from "@nosplit/protocol";
+
 export interface Completion {
   readonly value: string;
   readonly cursor: number;
@@ -29,7 +31,7 @@ export function complete(request: CompleteRequest): Completion | null {
 
   if (previous && previous.value === value && previous.cursor === cursor && previous.matches.length > 1) {
     const index = (previous.index + 1) % previous.matches.length;
-    const [next, at] = apply(value, previous.start, cursor, previous.matches[index] ?? "");
+    const [next, at] = apply(value, previous.start, cursor, defined(previous.matches[index], "index wraps within matches"));
 
     return { ...previous, value: next, cursor: at, index };
   }

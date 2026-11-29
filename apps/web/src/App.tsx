@@ -4,7 +4,8 @@ import { ClassicConnect } from "./classic/ClassicConnect.tsx";
 import { IrcClient } from "./irc/client/client.ts";
 import { Status } from "./irc/state/types.ts";
 import { useClientState } from "./ui/hooks.ts";
-import { decodeSkin, decodeTheme, Skin, usePref } from "./ui/prefs.ts";
+import { StatusFallback } from "./ui/StatusFallback.tsx";
+import { decodeSkin, decodeTheme, Skin, Theme, usePref } from "./ui/prefs.ts";
 import type { Appearance, ConnectRequest } from "./ui/types.ts";
 
 // Kumo and its icons are most of the bundle; Classic users never download them.
@@ -26,14 +27,24 @@ function Session({ client, appearance, onClosed }: SessionProps) {
 
   useEffect(() => {
     const quit = () => client.stop("Page closed");
+    // Uncaught errors from socket callbacks and event handlers, such as a failed invariant.
+    const report = (event: ErrorEvent) => client.report(event.error instanceof Error ? event.error : new Error(event.message));
     window.addEventListener("pagehide", quit);
+    window.addEventListener("error", report);
 
-    return () => window.removeEventListener("pagehide", quit);
+    return () => {
+      window.removeEventListener("pagehide", quit);
+      window.removeEventListener("error", report);
+    };
   }, [client]);
 
   const Chat = appearance.skin === Skin.Classic ? ClassicChat : KumoChat;
 
-  return <Chat client={client} state={state} appearance={appearance} />;
+  return (
+    <StatusFallback client={client}>
+      <Chat client={client} state={state} appearance={appearance} />
+    </StatusFallback>
+  );
 }
 
 export function App() {
@@ -42,7 +53,7 @@ export function App() {
   const [client, setClient] = useState<IrcClient | null>(null);
 
   useEffect(() => {
-    document.documentElement.dataset.mode = skin === Skin.Classic ? "dark" : theme;
+    document.documentElement.dataset.mode = skin === Skin.Classic ? Theme.Dark : theme;
     document.documentElement.dataset.skin = skin;
   }, [skin, theme]);
 

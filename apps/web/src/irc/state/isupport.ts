@@ -1,5 +1,6 @@
 import type { ServerInfo } from "./types.ts";
 import { Casemapping } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 export const defaultServer: ServerInfo = {
   name: "",
@@ -17,20 +18,24 @@ export function applyIsupport(info: ServerInfo, tokens: readonly string[]): Serv
   for (const token of tokens) {
     const [key = "", value = ""] = token.split(/=(.*)/s);
 
-    if (key === "NETWORK") next = { ...next, network: value };
-    else if (key === "CHANTYPES") next = { ...next, chantypes: value };
-    else if (key === "CASEMAPPING") next = { ...next, casemapping: value === "ascii" ? Casemapping.Ascii : Casemapping.Rfc1459 };
-    else if (key === "PREFIX") {
-      const match = /^\(([^)]*)\)(.*)$/.exec(value);
+    next = match(key)
+      .with("NETWORK", () => ({ ...next, network: value }))
+      .with("CHANTYPES", () => ({ ...next, chantypes: value }))
+      .with("CASEMAPPING", () => ({ ...next, casemapping: value === Casemapping.Ascii ? Casemapping.Ascii : Casemapping.Rfc1459 }))
+      .with("PREFIX", () => {
+        const parts = /^\(([^)]*)\)(.*)$/.exec(value);
 
-      const modes = match?.[1] ?? "",
-        chars = match?.[2] ?? "";
+        const modes = parts?.[1] ?? "",
+          chars = parts?.[2] ?? "";
 
-      if (modes.length === chars.length) next = { ...next, prefixChars: chars, modes: { ...next.modes, prefixes: modes } };
-    } else if (key === "CHANMODES") {
-      const [lists = "", always = "", onSet = "", flags = ""] = value.split(",");
-      next = { ...next, modes: { ...next.modes, lists, always, onSet, flags } };
-    }
+        return modes.length === chars.length ? { ...next, prefixChars: chars, modes: { ...next.modes, prefixes: modes } } : next;
+      })
+      .with("CHANMODES", () => {
+        const [lists = "", always = "", onSet = "", flags = ""] = value.split(",");
+
+        return { ...next, modes: { ...next.modes, lists, always, onSet, flags } };
+      })
+      .otherwise(() => next);
   }
 
   return next;

@@ -1,4 +1,5 @@
 import type { Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 export const Cap = {
   ServerTime: "server-time",
@@ -90,29 +91,28 @@ export function capStep(state: CapState, msg: Message): CapStep {
   const sub = (msg.params[1] ?? "").toUpperCase();
   const { more, caps: list } = capList(msg);
 
-  if (sub === CapSubcommand.Ls) {
-    const offered = [...state.offered, ...list];
+  return match(sub)
+    .with(CapSubcommand.Ls, () => {
+      const offered = [...state.offered, ...list];
 
-    return more ? { state: { ...state, offered }, send: [] } : request({ ...state, offered: [] }, offered);
-  }
+      return more ? { state: { ...state, offered }, send: [] } : request({ ...state, offered: [] }, offered);
+    })
+    .with(CapSubcommand.New, () => request(state, list))
+    .with(CapSubcommand.Ack, CapSubcommand.Del, (verb) => {
+      const enabled = new Set(state.enabled);
 
-  if (sub === CapSubcommand.New) return request(state, list);
+      for (const cap of list) {
+        if (verb === CapSubcommand.Del || cap.startsWith("-")) enabled.delete(cap.replace(/^-/, ""));
+        else enabled.add(cap);
+      }
 
-  if (sub === CapSubcommand.Ack || sub === CapSubcommand.Del) {
-    const enabled = new Set(state.enabled);
+      const next = { ...state, enabled };
 
-    for (const cap of list) {
-      if (sub === CapSubcommand.Del || cap.startsWith("-")) enabled.delete(cap.replace(/^-/, ""));
-      else enabled.add(cap);
-    }
+      // CAP END waits for the SASL exchange, which the client finishes with endNegotiation.
+      if (verb === CapSubcommand.Ack && state.negotiating && list.includes(Cap.Sasl)) return { state: next, send: ["AUTHENTICATE PLAIN"] };
 
-    const next = { ...state, enabled };
-
-    // CAP END waits for the SASL exchange, which the client finishes with endNegotiation.
-    if (sub === CapSubcommand.Ack && state.negotiating && list.includes(Cap.Sasl)) return { state: next, send: ["AUTHENTICATE PLAIN"] };
-
-    return sub === CapSubcommand.Ack ? endNegotiation(next) : { state: next, send: [] };
-  }
-
-  return sub === CapSubcommand.Nak ? endNegotiation(state) : { state, send: [] };
+      return verb === CapSubcommand.Ack ? endNegotiation(next) : { state: next, send: [] };
+    })
+    .with(CapSubcommand.Nak, () => endNegotiation(state))
+    .otherwise(() => ({ state, send: [] }));
 }

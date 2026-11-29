@@ -1,79 +1,35 @@
-// Cloudflare's logo as pixels, two to a character cell: "#" is the orange cloud, "+" the amber one.
-const PIXELS = [
-  "                     ########",
-  "                    ##########",
-  "                  ##############",
-  "                 ################",
-  "                 ################",
-  "                ##################",
-  "                ##################",
-  "          ########################",
-  "         ##########################",
-  "        ###########################  +++",
-  "        ########################### +++++",
-  "        ########################## +++++++",
-  "        ######################     +++++++",
-  "        ##################     ### +++++++",
-  "        ##########        ####### ++++++++++++",
-  "        ######      ############# ++++++++++++",
-  "        ######################### ++++++++++++",
-  "",
-];
+// Cloudflare's logo in ASCII. "|" splits each line into the orange cloud and the amber one; it isn't drawn.
+const ART = String.raw`
+                                ._ppp8888888qqq_,
+                             _pp88888888888888888q_,
+                           _p88888888888888888888888q,
+                         .p888888888888888888888888888p
+                        _888888888888888888888888888888q,
+              __ppqqqq__88888888888888888888888888888888q,
+            _p8888888888888888888888888888888888888888888p
+           q888888888888888888888888888888888888888888888P| pqqqq__
+          .888888888888888888888888888888888888888888888P| q88888888q_,
+          :888888888888888888888888888888888888888888888'|.888888888888q,
+      _pppq8888888888888888888888888888888888888888888P|  '88888888888888_
+   _p88888888888888888888888888888888888888888888888"'|    "88888888888888p
+ .p88888888888888888P""""""""""""""""""""""""""""'|          '"""""""888888,
+.p8888888888888888888888888888888888888888888qqqqq_|      _pppq888888888888b
+q88888888888888888888888888888888888888888888888888p|   _p888888888888888888
+8888888888888888888888888888888888888888888888888888| .p88888888888888888888
+888888888888888888888888888888888888888888888888888"| d88888888888888888888P
+`
+  .split("\n")
+  .slice(1, -1)
+  .map((line) => line.split("|"));
 
-// Whole class names, so Tailwind's scan finds them.
-const FG = new Map([
-  ["#", "text-term-orange"],
-  ["+", "text-term-amber"],
-]);
-
-const BG = new Map([
-  ["#", "bg-term-orange"],
-  ["+", "bg-term-amber"],
-]);
-
-export interface Cell {
-  readonly text: string;
-  readonly fg: string;
-  readonly bg: string;
-}
-
-/** Pairs of pixel rows as half blocks: ▀ takes the top pixel's colour, its background the bottom one's. Runs merge. */
-export function halfBlocks(pixels: readonly string[]): Cell[][] {
-  const width = Math.max(...pixels.map((row) => row.length));
-  const rows: Cell[][] = [];
-
-  for (let y = 0; y < pixels.length; y += 2) {
-    const top = (pixels[y] ?? "").padEnd(width);
-    const bottom = (pixels[y + 1] ?? "").padEnd(width);
-    const cells: Cell[] = [];
-
-    for (let x = 0; x < width; x++) {
-      const [t = " ", b = " "] = [top[x], bottom[x]];
-      const cell = t === " " ? { text: b === " " ? " " : "▄", fg: FG.get(b) ?? "", bg: "" } : { text: t === b ? "█" : "▀", fg: FG.get(t) ?? "", bg: t === b ? "" : (BG.get(b) ?? "") };
-      const last = cells.at(-1);
-
-      if (last && last.fg === cell.fg && last.bg === cell.bg) cells[cells.length - 1] = { ...last, text: last.text + cell.text };
-      else cells.push(cell);
-    }
-
-    rows.push(cells);
-  }
-
-  return rows;
-}
-
-const LOGO = halfBlocks(PIXELS);
-
+// 75 columns: the font shrinks with the viewport so the logo fits a phone (about 8px at 390px wide).
 export function CloudflareLogo() {
   return (
-    <pre role="img" aria-label="Cloudflare logo" className="my-[1.3em] font-term leading-[0.9]">
-      {LOGO.map((cells, y) => (
+    <pre role="img" aria-label="Cloudflare logo" className="my-[1.3em] px-[1ch] font-term text-[min(1em,2.1vw)] leading-[1.15]">
+      {ART.map(([big = "", small = ""], y) => (
         <div key={y} aria-hidden="true">
-          {cells.map((cell, x) => (
-            <span key={x} className={`${cell.fg} ${cell.bg}`}>
-              {cell.text}
-            </span>
-          ))}
+          <span className="text-term-orange">{big}</span>
+          <span className="text-term-amber">{small}</span>
         </div>
       ))}
     </pre>

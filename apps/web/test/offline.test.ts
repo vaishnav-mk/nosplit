@@ -10,7 +10,7 @@ describe("status window before connecting", () => {
   });
 
   it("refuses servers a browser can't reach", () => {
-    expect(offlineCommand("/connect irc.vaishnav.one 6667", URL)).toMatchObject({ kind: Offline.Say, error: true });
+    expect(offlineCommand("/connect nosplit.vaishnav.one 6667", URL)).toMatchObject({ kind: Offline.Say, error: true });
   });
 
   it("sets a valid nick and rejects a bad one", () => {

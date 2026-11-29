@@ -7,7 +7,7 @@ This is an experiment.
 
 | Client | Address |
 | --- | --- |
-| Any IRC client | `irc.vaishnav.one:6667`, plain text or TLS on the same port (self-signed certificate for now) |
+| Any IRC client | `nosplit.vaishnav.one:6667`, plain text or TLS on the same port (self-signed certificate for now) |
 | Browser | https://nosplit.wishee.workers.dev, in an irssi look or Cloudflare's Kumo |
 | WebSocket | `wss://nosplit.wishee.workers.dev/irc`, subprotocol `text.ircv3.net` |
 

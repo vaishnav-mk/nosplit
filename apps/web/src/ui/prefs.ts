@@ -57,7 +57,7 @@ export const decodeNicklist = (stored: string | null): Flag =>
   v.parse(v.fallback(v.picklist(Object.values(Flag)), () => (matchMedia("(min-width: 768px)").matches ? Flag.On : Flag.Off)), stored);
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
-export const TCP_HOST = "irc.vaishnav.one";
+export const TCP_HOST = "nosplit.vaishnav.one";
 export const TCP_PORT = 6667;
 
 /** Same-origin /irc over ws or wss, matching the page. */

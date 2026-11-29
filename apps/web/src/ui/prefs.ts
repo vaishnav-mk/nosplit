@@ -50,7 +50,9 @@ export const Flag = { On: "on", Off: "off" } as const;
 
 export type Flag = (typeof Flag)[keyof typeof Flag];
 
-export const decodeFlag = (stored: string | null): Flag => (stored === Flag.Off ? Flag.Off : Flag.On);
+/** On by default only where there's room for it; /nicklist overrides either way. */
+export const decodeNicklist = (stored: string | null): Flag =>
+  stored === Flag.On || stored === Flag.Off ? stored : matchMedia("(min-width: 768px)").matches ? Flag.On : Flag.Off;
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
 export const TCP_HOST = "irc.vaishnav.one";

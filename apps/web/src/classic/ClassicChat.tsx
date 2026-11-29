@@ -4,7 +4,7 @@ import { activeWindow } from "../irc/state/state.ts";
 import { WindowKind } from "../irc/state/types.ts";
 import { Formatted } from "../ui/Formatted.tsx";
 import { useLogScroll, useWindowKeys } from "../ui/hooks.ts";
-import { decodeFlag, Flag, usePref } from "../ui/prefs.ts";
+import { decodeNicklist, Flag, usePref } from "../ui/prefs.ts";
 import type { ChatProps } from "../ui/types.ts";
 import { useComposer } from "../ui/useComposer.ts";
 import { ClassicLine } from "./ClassicLine.tsx";
@@ -12,10 +12,9 @@ import { Nicklist } from "./Nicklist.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 
 export const BANNER = "nosplit - IRC on Cloudflare Durable Objects";
-const BAR_BUTTON = "cursor-pointer px-[1ch] text-term-bar-fg hover:text-term-white focus-visible:outline focus-visible:outline-term-bcyan";
 
 export function ClassicChat({ client, state, appearance }: ChatProps) {
-  const [nicklist, setNicklist] = usePref("nicklist", decodeFlag);
+  const [nicklist, setNicklist] = usePref("nicklist", decodeNicklist);
   const input = useRef<HTMLInputElement>(null);
   const w = activeWindow(state);
   const log = useLogScroll({ key: w.id, count: w.lines.length, first: w.lines[0]?.id ?? 0, onTop: () => client.loadOlder(w.id) });
@@ -53,12 +52,6 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
           {" "}
           <Formatted text={topic} />
         </div>
-        <button type="button" className={`hidden md:inline ${BAR_BUTTON}`} aria-pressed={nicklist === Flag.On} onClick={() => setNicklist(nicklist === Flag.On ? Flag.Off : Flag.On)}>
-          [nicklist]
-        </button>
-        <button type="button" className={BAR_BUTTON} onClick={appearance.toggleSkin}>
-          [kumo skin]
-        </button>
       </header>
       <div className="flex min-h-0 flex-1">
         <div ref={log} role="log" aria-label={`Messages in ${name}`} className="min-w-0 flex-1 overflow-y-auto [overflow-anchor:none]">

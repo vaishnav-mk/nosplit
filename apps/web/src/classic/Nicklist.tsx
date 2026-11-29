@@ -11,7 +11,7 @@ export function Nicklist({ window: w, server }: NicklistProps) {
   const members = sortMembers(server, w.members.values());
 
   return (
-    <aside aria-label={`Users in ${w.name}`} className="hidden w-[20ch] shrink-0 overflow-y-auto border-l border-term-bar px-[1ch] md:block">
+    <aside aria-label={`Users in ${w.name}`} className="w-[20ch] shrink-0 overflow-y-auto border-l border-term-bar px-[1ch]">
       <div className="text-term-grey">{members.length} users</div>
       <ul>
         {members.map((m) => {

@@ -19,6 +19,8 @@ if (looksLikeTls(firstChunk)) {
 The certificate chain and key are PEM (PKCS#8, EC or RSA, unencrypted). A failed handshake rejects with a `TlsError`
 whose `code` is BearSSL's. `packages/server/src/transport/tls.ts` is the full integration.
 
+`wasm/hunter2.wasm` contains BearSSL 0.6, MIT licensed by Thomas Pornin: see `LICENSE.bearssl`.
+
 ## Limits
 
 - TLS 1.2 only: ECDHE-ECDSA and ECDHE-RSA with ChaCha20-Poly1305 (preferred, 2.5 times faster than constant-time AES

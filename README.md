@@ -23,8 +23,8 @@ Each connection is a session in the Worker, behind a transport that hides TCP ve
 Durable Object in their region. Relays link to the channels their sessions are in, keep a copy of each one for NAMES and
 WHO, and fan its events out. So a channel sends each event once per relay, not once per member. Relays scale out per
 region through a topology published to KV. Deploys don't restart objects: code updates wait until an object
-hibernates (up to a day), and objects restart only when the wire protocol version goes up. TLS on the TCP port is terminated in the Worker by
-[`hunter2`](packages/hunter2), BearSSL compiled to WebAssembly.
+hibernates (up to a day), and objects restart only when the wire protocol version goes up. TLS on the TCP port is
+terminated in the Worker by [`hunter2`](packages/hunter2), BearSSL compiled to WebAssembly.
 
 ## Numbers
 
@@ -55,4 +55,5 @@ needs a Spectrum application with the Worker as its origin.
 
 ## License
 
-MIT. BearSSL and the anti-slop rules (`tools/oxlint/anti-slop`) are MIT too.
+MIT. BearSSL (`packages/hunter2/LICENSE.bearssl`), Ergo's config (`tools/differ/ergo/LICENSE.ergo`) and the anti-slop
+rules (`tools/oxlint/anti-slop`) are MIT too; the parser test fixtures are CC0.

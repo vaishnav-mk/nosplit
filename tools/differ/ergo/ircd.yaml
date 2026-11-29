@@ -612,7 +612,7 @@ accounts:
     # if unset, no user modes will be set by default
     # +i is invisible (a user's channels are hidden from whois replies)
     # see  /QUOTE HELP umodes  for more user modes
-    # nosplit: unset, nosplit's network rules (docs/PLAN.md) set no default user modes
+    # nosplit: unset, nosplit sets no default user modes
     #default-user-modes: +i
 
     # pluggable authentication mechanism, via subprocess invocation

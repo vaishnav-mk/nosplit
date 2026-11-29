@@ -10,3 +10,4 @@ tools/*/results/
 .secrets/
 *.md
 !README.md
+__pycache__/

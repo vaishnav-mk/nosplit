@@ -1,3 +1,4 @@
+# Ergo's default.yaml for local web development. Ergo is MIT licensed: see tools/differ/ergo/LICENSE.ergo.
 # This is the default config file for Ergo.
 # It contains recommended defaults for all settings, including some behaviors
 # that differ from conventional ircd+services setups. See traditional.yaml

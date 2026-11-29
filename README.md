@@ -8,13 +8,13 @@ This is an experiment.
 | Client | Address |
 | --- | --- |
 | Any IRC client | `nosplit.vaishnav.one:6667`, plain text or TLS on the same port (self-signed certificate for now) |
-| Browser | https://nosplit.wishee.workers.dev, in an irssi look or Cloudflare's Kumo |
-| WebSocket | `wss://nosplit.wishee.workers.dev/irc`, subprotocol `text.ircv3.net` |
+| Browser | https://irc.vaishnav.one, in an irssi look or Cloudflare's Kumo |
+| WebSocket | `wss://irc.vaishnav.one/irc`, subprotocol `text.ircv3.net` |
 
 On a network that only allows HTTPS, the shim gives a desktop client a local port:
 
 ```sh
-node tools/shim/src/main.ts --listen 127.0.0.1:6667 --url wss://nosplit.wishee.workers.dev/irc
+node tools/shim/src/main.ts --listen 127.0.0.1:6667 --url wss://irc.vaishnav.one/irc
 ```
 
 ## How it works

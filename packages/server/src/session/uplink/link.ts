@@ -1,3 +1,5 @@
+import { match } from "ts-pattern";
+
 import { log } from "../../shared/log.ts";
 import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
 import { REQUEST_TIMEOUT_MS } from "../../shared/net/version.ts";
@@ -60,8 +62,11 @@ export class SocketLink implements Link {
 
       this.#pending.delete(frame.id);
 
-      if (frame.t === FrameType.Fail) pending?.reject(new Error(frame.error));
-      else pending?.resolve(frame.body);
+      // A reply after its timeout finds nothing pending.
+      match(frame)
+        .with({ t: FrameType.Fail }, ({ error }) => pending?.reject(new Error(error)))
+        .with({ t: FrameType.Reply }, ({ body }) => pending?.resolve(body))
+        .exhaustive();
     });
     ws.addEventListener("close", (event) => {
       closeQuietly(ws, event.code);

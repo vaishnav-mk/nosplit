@@ -1,4 +1,5 @@
 import { message, type Message } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 import { log } from "../../shared/log.ts";
 import type { Transport } from "../../transport/types.ts";
@@ -47,7 +48,14 @@ export class Session implements Context {
     // wss is TLS to the edge; TLS on 6697 sets this once that transport exists.
     this.state.secure = transport.secure;
 
-    const uplink = new Uplink(deps.connect, this.state, (frame) => onEvent(this, frame));
+    const uplink = new Uplink(deps.connect, this.state, (frame) => {
+      try {
+        onEvent(this, frame);
+      } catch (error) {
+        // One event this session couldn't take (a broken invariant) must not take the relay link down with it.
+        log("event_failed", { sid: deps.sid, kind: frame.event.kind, error: String(error) });
+      }
+    });
 
     this.#exits = { uplink, transport };
     this.request = uplink.request.bind(uplink);
@@ -85,12 +93,14 @@ export class Session implements Context {
   #tick(): void {
     const state = keepalive(Date.now() - this.#lastActive, this.#pinged);
 
-    if (state === Keepalive.Ping) {
-      this.#pinged = true;
-      this.#outbox.send(message("PING", [this.server.name]), false);
-    }
-
-    if (state === Keepalive.Timeout) void this.quit(TIMEOUT_REASON);
+    match(state)
+      .with(Keepalive.Ping, () => {
+        this.#pinged = true;
+        this.#outbox.send(message("PING", [this.server.name]), false);
+      })
+      .with(Keepalive.Timeout, () => void this.quit(TIMEOUT_REASON))
+      .with(Keepalive.Idle, () => undefined)
+      .exhaustive();
   }
 
   numeric(code: string, ...params: readonly string[]): void {
@@ -119,13 +129,11 @@ export class Session implements Context {
   }
 
   async register(): Promise<void> {
-    const user = this.state.user;
-
-    if (!this.state.canRegister || user === null) return;
+    if (!this.state.canRegister) return;
 
     // The welcome's `registered` request gives the nick owner the ident and realname USER filled in.
     this.state.step = Step.Registered;
-    log("registered", { sid: this.state.sid, nick: user.nick });
+    log("registered", { sid: this.state.sid, nick: this.state.nick });
     await welcome(this);
   }
 

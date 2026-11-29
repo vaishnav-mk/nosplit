@@ -52,7 +52,6 @@ export function lusers(ctx: Context): Promise<void> {
 
 export async function welcome(ctx: Context): Promise<void> {
   const { server, state } = ctx;
-  const { user } = state;
 
   ctx.numeric(RPL.WELCOME, `Welcome to the ${server.network} IRC Network ${state.source}`);
   ctx.numeric(RPL.YOURHOST, `Your host is ${server.name}, running version ${server.version}`);
@@ -61,7 +60,7 @@ export async function welcome(ctx: Context): Promise<void> {
   isupport(ctx);
 
   // From here WHO masks and LUSERS count this user.
-  if (user !== null) await ctx.request(RequestKind.Registered, { user }).catch(() => undefined);
+  await ctx.request(RequestKind.Registered, { user: state.registeredUser }).catch(() => undefined);
 
   await sendLusers(ctx, true);
   motd(ctx);

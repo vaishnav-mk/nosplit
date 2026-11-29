@@ -1,4 +1,4 @@
-import { ERR, fold, isValidNick, message } from "@nosplit/protocol";
+import { assert, ERR, fold, isValidNick, message } from "@nosplit/protocol";
 
 import { NICKLEN, REALNAMELEN, USERLEN } from "../../shared/irc/limits.ts";
 import { EventKind } from "../../wire/events.ts";
@@ -55,7 +55,8 @@ export const commands: readonly Command[] = [
 
       state.nick = nick;
 
-      if (state.registered && before !== null) {
+      if (state.registered) {
+        assert(before !== null, "a registered session had a nick before NICK");
         ctx.deliver({ kind: EventKind.Nick, id, at: Date.now(), sid: state.sid, from: before, nick });
 
         return;

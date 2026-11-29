@@ -1,4 +1,5 @@
 import { ERR, fold, isValidNick, RPL } from "@nosplit/protocol";
+import { match, P } from "ts-pattern";
 
 import type { Context } from "../../session/core/context.ts";
 import { MONITOR_LIMIT, NICKLEN } from "../../shared/irc/limits.ts";
@@ -52,47 +53,41 @@ export const commands: readonly Command[] = [
       const sub = (msg.params[0] ?? "").toUpperCase();
       const targets = (msg.params[1] ?? "").split(",").filter((nick) => nick !== "");
 
-      if (sub === MonitorSubcommand.Add) {
-        const added: string[] = [];
+      // The client's subcommand: an unknown one is ignored.
+      await match(sub)
+        .with(MonitorSubcommand.Add, async () => {
+          const added: string[] = [];
 
-        for (const [index, nick] of targets.entries()) {
-          if (!isValidNick(nick, NICKLEN)) {
-            ctx.numeric(ERR.ERRONEUSNICKNAME, nick, "Erroneous nickname");
-            continue;
+          for (const [index, nick] of targets.entries()) {
+            if (!isValidNick(nick, NICKLEN)) {
+              ctx.numeric(ERR.ERRONEUSNICKNAME, nick, "Erroneous nickname");
+              continue;
+            }
+
+            if (!watched.has(fold(nick)) && watched.size >= MONITOR_LIMIT) {
+              ctx.numeric(ERR.MONLISTFULL, String(MONITOR_LIMIT), targets.slice(index).join(","), "Monitor list is full.");
+              break;
+            }
+
+            watched.set(fold(nick), nick);
+            added.push(nick);
           }
 
-          if (!watched.has(fold(nick)) && watched.size >= MONITOR_LIMIT) {
-            ctx.numeric(ERR.MONLISTFULL, String(MONITOR_LIMIT), targets.slice(index).join(","), "Monitor list is full.");
-            break;
-          }
+          await status(ctx, added);
+        })
+        .with(P.union(MonitorSubcommand.Remove, MonitorSubcommand.Clear), async (removing) => {
+          const removed = removing === MonitorSubcommand.Clear ? [...watched.keys()] : targets.map((nick) => fold(nick)).filter((nick) => watched.has(nick));
 
-          watched.set(fold(nick), nick);
-          added.push(nick);
-        }
+          for (const nick of removed) watched.delete(nick);
 
-        await status(ctx, added);
-
-        return;
-      }
-
-      if (sub === MonitorSubcommand.Remove || sub === MonitorSubcommand.Clear) {
-        const removed = sub === MonitorSubcommand.Clear ? [...watched.keys()] : targets.map((nick) => fold(nick)).filter((nick) => watched.has(nick));
-
-        for (const nick of removed) watched.delete(nick);
-
-        if (removed.length > 0) await ctx.request(RequestKind.Monitor, { add: [], remove: removed });
-
-        return;
-      }
-
-      if (sub === MonitorSubcommand.List) {
-        lists(ctx, RPL.MONLIST, [...watched.values()]);
-        ctx.numeric(RPL.ENDOFMONLIST, "End of MONITOR list");
-
-        return;
-      }
-
-      if (sub === MonitorSubcommand.Status) await status(ctx, [...watched.values()]);
+          if (removed.length > 0) await ctx.request(RequestKind.Monitor, { add: [], remove: removed });
+        })
+        .with(MonitorSubcommand.List, () => {
+          lists(ctx, RPL.MONLIST, [...watched.values()]);
+          ctx.numeric(RPL.ENDOFMONLIST, "End of MONITOR list");
+        })
+        .with(MonitorSubcommand.Status, () => status(ctx, [...watched.values()]))
+        .otherwise(() => undefined);
     },
   },
 ];

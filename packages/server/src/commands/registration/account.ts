@@ -1,4 +1,5 @@
 import { ERR, fold, message, RPL } from "@nosplit/protocol";
+import { match } from "ts-pattern";
 
 import { StandardReply, type Context } from "../../session/core/context.ts";
 import { checkLogin, loggedIn, registerNick, RegisterProblem } from "../../session/registration/login.ts";
@@ -20,34 +21,18 @@ function fail(ctx: Context, command: string, code: string, ...params: readonly s
 }
 
 async function authenticate(ctx: Context, param: string): Promise<void> {
-  const step = ctx.state.auth.authenticate(param);
-
-  switch (step.kind) {
-    case SaslStepKind.Challenge:
-      ctx.send(message("AUTHENTICATE", ["+"], ctx.server.name));
-
-      return;
-    case SaslStepKind.More:
-      return;
-    case SaslStepKind.Unknown:
+  await match(ctx.state.auth.authenticate(param))
+    .with({ kind: SaslStepKind.Challenge }, () => ctx.send(message("AUTHENTICATE", ["+"], ctx.server.name)))
+    .with({ kind: SaslStepKind.More }, () => undefined)
+    .with({ kind: SaslStepKind.Unknown }, () => {
       ctx.numeric(RPL.SASLMECHS, MECHANISMS, "are available SASL mechanisms");
       ctx.numeric(ERR.SASLFAIL, "SASL authentication failed");
-
-      return;
-    case SaslStepKind.TooLong:
-      ctx.numeric(ERR.SASLTOOLONG, "SASL message too long");
-
-      return;
-    case SaslStepKind.Aborted:
-      ctx.numeric(ERR.SASLABORTED, "SASL authentication aborted");
-
-      return;
-    case SaslStepKind.Fail:
-      ctx.numeric(ERR.SASLFAIL, "SASL authentication failed");
-
-      return;
-    case SaslStepKind.Plain: {
-      const account = await checkLogin(ctx, step.credentials);
+    })
+    .with({ kind: SaslStepKind.TooLong }, () => ctx.numeric(ERR.SASLTOOLONG, "SASL message too long"))
+    .with({ kind: SaslStepKind.Aborted }, () => ctx.numeric(ERR.SASLABORTED, "SASL authentication aborted"))
+    .with({ kind: SaslStepKind.Fail }, () => ctx.numeric(ERR.SASLFAIL, "SASL authentication failed"))
+    .with({ kind: SaslStepKind.Plain }, async ({ credentials }) => {
+      const account = await checkLogin(ctx, credentials);
 
       if (account === null) {
         ctx.numeric(ERR.SASLFAIL, "SASL authentication failed");
@@ -57,8 +42,8 @@ async function authenticate(ctx: Context, param: string): Promise<void> {
 
       await loggedIn(ctx, account);
       ctx.numeric(RPL.SASLSUCCESS, "SASL authentication successful");
-    }
-  }
+    })
+    .exhaustive();
 }
 
 // SASL (https://ircv3.net/specs/extensions/sasl-3.2), draft/account-registration and NickServ aliases.

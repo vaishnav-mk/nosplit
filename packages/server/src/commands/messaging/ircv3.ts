@@ -12,14 +12,12 @@ export const commands: readonly Command[] = [
   {
     // https://ircv3.net/specs/extensions/message-tags#the-tagmsg-tag-only-message: client-only tags, no text.
     // Recipients without message-tags never see it (render.ts).
-    name: "TAGMSG",
+    name: ChatCommand.Tagmsg,
     min: 1,
     registered: true,
     async handle(ctx, msg) {
       const { state } = ctx;
-      const from = state.user;
-
-      if (from === null) return;
+      const from = state.registeredUser;
 
       const tags = msg.tags.entries().filter(([key]) => key.startsWith("+")).toArray();
       const command = ChatCommand.Tagmsg;
@@ -58,9 +56,7 @@ export const commands: readonly Command[] = [
 
       state.realname = realname;
 
-      const user = state.user;
-
-      if (user === null) return;
+      const user = state.registeredUser;
 
       const id = state.nextId("setname");
 

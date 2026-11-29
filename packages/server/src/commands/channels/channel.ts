@@ -41,9 +41,7 @@ export const commands: readonly Command[] = [
     registered: true,
     async handle(ctx, msg) {
       const { state } = ctx;
-      const user = state.user;
-
-      if (user === null) return;
+      const user = state.registeredUser;
 
       if (msg.params[0] === "0") {
         for (const joined of state.channels.values()) await part(ctx, joined.name, null);

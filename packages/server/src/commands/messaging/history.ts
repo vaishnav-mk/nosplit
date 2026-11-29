@@ -1,4 +1,5 @@
 import { message, type Message } from "@nosplit/protocol";
+import { match, P } from "ts-pattern";
 
 import { StandardReply, type Context } from "../../session/core/context.ts";
 import { batched, withTag } from "../../session/output/batch.ts";
@@ -14,7 +15,7 @@ export const HistorySubcommand = { Latest: "LATEST", Before: "BEFORE", After: "A
 
 export type HistorySubcommand = (typeof HistorySubcommand)[keyof typeof HistorySubcommand];
 
-const QUERIES: ReadonlySet<string> = new Set([HistorySubcommand.Latest, HistorySubcommand.Before, HistorySubcommand.After, HistorySubcommand.Around, HistorySubcommand.Between]);
+type QuerySubcommand = Exclude<HistorySubcommand, typeof HistorySubcommand.Targets>;
 
 // "msgid=<id>", "timestamp=<ISO 8601>", or null when it is neither.
 function parseBound(raw: string): HistoryBound | null {
@@ -32,30 +33,24 @@ function parseLimit(raw: string): number | null {
 }
 
 // The query a subcommand's params describe (after the target), or null when they don't parse.
-function parseQuery(sub: string, params: readonly string[]): HistoryQuery | null {
+function parseQuery(sub: QuerySubcommand, params: readonly string[]): HistoryQuery | null {
   const [first = "", second = "", third = ""] = params;
   const bound = parseBound(first);
-
-  if (sub === HistorySubcommand.Between) {
-    const to = parseBound(second);
-    const limit = parseLimit(third);
-
-    return bound === null || to === null || limit === null ? null : { kind: HistoryKind.Between, from: bound, to, limit };
-  }
-
-  const limit = parseLimit(second);
+  const limit = parseLimit(sub === HistorySubcommand.Between ? third : second);
 
   if (limit === null) return null;
 
-  if (sub === HistorySubcommand.Latest) return first === "*" ? { kind: HistoryKind.Latest, after: null, limit } : bound && { kind: HistoryKind.Latest, after: bound, limit };
+  return match(sub)
+    .with(HistorySubcommand.Between, () => {
+      const to = parseBound(second);
 
-  if (bound === null) return null;
-
-  if (sub === HistorySubcommand.Before) return { kind: HistoryKind.Before, bound, limit };
-
-  if (sub === HistorySubcommand.After) return { kind: HistoryKind.After, bound, limit };
-
-  return sub === HistorySubcommand.Around ? { kind: HistoryKind.Around, bound, limit } : null;
+      return bound === null || to === null ? null : { kind: HistoryKind.Between, from: bound, to, limit };
+    })
+    .with(HistorySubcommand.Latest, () => (first === "*" ? { kind: HistoryKind.Latest, after: null, limit } : bound && { kind: HistoryKind.Latest, after: bound, limit }))
+    .with(HistorySubcommand.Before, () => bound && { kind: HistoryKind.Before, bound, limit })
+    .with(HistorySubcommand.After, () => bound && { kind: HistoryKind.After, bound, limit })
+    .with(HistorySubcommand.Around, () => bound && { kind: HistoryKind.Around, bound, limit })
+    .exhaustive();
 }
 
 // TARGETS: joined channels whose latest message falls between two times, oldest first.
@@ -99,47 +94,41 @@ export const commands: readonly Command[] = [
       const [raw = "", target = "", ...rest] = msg.params;
       const sub = raw.toUpperCase();
 
-      if (sub === HistorySubcommand.Targets) {
-        await targets(ctx, msg.params.slice(1));
+      // The client's subcommand: an unknown one is a FAIL.
+      await match(sub)
+        .with(HistorySubcommand.Targets, () => targets(ctx, msg.params.slice(1)))
+        .with(P.union(HistorySubcommand.Latest, HistorySubcommand.Before, HistorySubcommand.After, HistorySubcommand.Around, HistorySubcommand.Between), async (asked) => {
+          const query = parseQuery(asked, rest);
 
-        return;
-      }
+          if (target === "" || query === null) {
+            ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_PARAMS", sub, "Invalid parameters");
 
-      if (!QUERIES.has(sub)) {
-        ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_PARAMS", raw, "Unknown command");
+            return;
+          }
 
-        return;
-      }
+          let lines: Message[] = [];
 
-      const query = parseQuery(sub, rest);
+          if (isChannel(target)) {
+            const reply = await ctx.request(RequestKind.Op, { channel: target, op: { kind: OpKind.History, query } });
 
-      if (target === "" || query === null) {
-        ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_PARAMS", sub, "Invalid parameters");
+            if (!reply.ok) {
+              ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_TARGET", sub, target, "Messages could not be retrieved");
 
-        return;
-      }
+              return;
+            }
 
-      let lines: Message[] = [];
+            lines = reply.replay.flatMap((item) => renderEvent(ctx.view, item.event, true) ?? []);
+          }
 
-      if (isChannel(target)) {
-        const reply = await ctx.request(RequestKind.Op, { channel: target, op: { kind: OpKind.History, query } });
+          // The batch names the target canonically: the channel's display name, which joining recorded.
+          const [start, ...more] = batched(ctx.view, "chathistory", [ctx.state.joined(target)?.name ?? target], lines);
 
-        if (!reply.ok) {
-          ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_TARGET", sub, target, "Messages could not be retrieved");
+          // draft/chathistory-end: fewer than asked for means there is nothing further to page to.
+          if (start !== undefined) ctx.send(start.command === "BATCH" && lines.length < query.limit ? withTag(start, "draft/chathistory-end", "") : start);
 
-          return;
-        }
-
-        lines = reply.replay.flatMap((item) => renderEvent(ctx.view, item.event, true) ?? []);
-      }
-
-      // The batch names the target canonically: the channel's display name, which joining recorded.
-      const [start, ...more] = batched(ctx.view, "chathistory", [ctx.state.joined(target)?.name ?? target], lines);
-
-      // draft/chathistory-end: fewer than asked for means there is nothing further to page to.
-      if (start !== undefined) ctx.send(start.command === "BATCH" && lines.length < query.limit ? withTag(start, "draft/chathistory-end", "") : start);
-
-      for (const line of more) ctx.send(line);
+          for (const line of more) ctx.send(line);
+        })
+        .otherwise(() => ctx.standard(StandardReply.Fail, "CHATHISTORY", "INVALID_PARAMS", raw, "Unknown command"));
     },
   },
 ];

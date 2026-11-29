@@ -1,4 +1,4 @@
-import { format, message, parse, type Message, type Tags } from "@nosplit/protocol";
+import { defined, format, message, parse, type Message, type Tags } from "@nosplit/protocol";
 
 import { log } from "../../shared/log.ts";
 import type { Transport } from "../../transport/types.ts";
@@ -9,9 +9,12 @@ import type { ClientView } from "./renderers.ts";
 // A line whose command is neither letters nor three digits (NONEXISTENT_COMMAND) still gets its 421, labeled, like Ergo.
 export function oddCommand(line: string): Message | null {
   const match = /^(@\S+ +)?(:\S+ +)?([^\s:@]\S*)/.exec(line);
-  const parsed = match === null ? null : parse(`${match[1] ?? ""}${match[2] ?? ""}X${line.slice(match[0].length)}`);
 
-  return parsed === null ? null : { ...parsed, command: (match?.[3] ?? "").toUpperCase() };
+  if (match === null) return null;
+
+  const parsed = parse(`${match[1] ?? ""}${match[2] ?? ""}X${line.slice(match[0].length)}`);
+
+  return parsed === null ? null : { ...parsed, command: defined(match[3], "the command group is not optional").toUpperCase() };
 }
 
 interface Labeled {

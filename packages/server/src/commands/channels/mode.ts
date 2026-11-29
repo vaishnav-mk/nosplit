@@ -44,7 +44,7 @@ async function channelMode(ctx: Context, channel: string, modes: string | undefi
 async function userMode(ctx: Context, target: string, modes: string | undefined): Promise<void> {
   const { state } = ctx;
 
-  if (fold(target) !== fold(state.nick ?? "")) {
+  if (fold(target) !== fold(state.registeredUser.nick)) {
     if ((await ctx.request(RequestKind.Whois, { name: target })) === null) ctx.numeric(ERR.NOSUCHNICK, target, "No such nick/channel");
     else ctx.numeric(ERR.USERSDONTMATCH, "Can't change mode for other users");
 

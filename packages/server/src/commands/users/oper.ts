@@ -40,7 +40,7 @@ export const commands: readonly Command[] = [
       if (state.modes.includes(UserMode.Oper)) return;
 
       state.modes = [...state.modes, UserMode.Oper].sort().join("");
-      ctx.send(message("MODE", [state.target, "+o"], ctx.server.name));
+      ctx.send(message("MODE", [state.target, `+${UserMode.Oper}`], ctx.server.name));
       await refreshUser(ctx);
     },
   },
@@ -50,10 +50,10 @@ export const commands: readonly Command[] = [
     registered: true,
     async handle(ctx, msg) {
       const [nick = "", comment] = msg.params;
-      const from = ctx.state.user;
 
-      if (!isOper(ctx) || from === null) return;
+      if (!isOper(ctx)) return;
 
+      const from = ctx.state.registeredUser;
       const reason = comment === undefined || comment === "" ? "Killed" : comment;
       const event = { kind: EventKind.Kill, id: ctx.state.nextId("kill"), at: Date.now(), sid: ctx.state.sid, from, reason } as const;
       const killed = await ctx.request(RequestKind.Kill, { nick, event });
@@ -66,10 +66,9 @@ export const commands: readonly Command[] = [
     min: 1,
     registered: true,
     async handle(ctx, msg) {
-      const from = ctx.state.user;
+      if (!isOper(ctx)) return;
 
-      if (!isOper(ctx) || from === null) return;
-
+      const from = ctx.state.registeredUser;
       const event = { kind: EventKind.Wallops, id: ctx.state.nextId("wallops"), at: Date.now(), sid: ctx.state.sid, from, text: msg.params[0] ?? "" } as const;
 
       await ctx.request(RequestKind.Wallops, { event });

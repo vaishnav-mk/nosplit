@@ -1,4 +1,4 @@
-import { fold } from "@nosplit/protocol";
+import { assert, fold } from "@nosplit/protocol";
 
 import type { User } from "../../wire/events.ts";
 import type { Joined } from "../../wire/frames.ts";
@@ -50,6 +50,13 @@ export class SessionState {
 
   get user(): User | null {
     if (this.nick === null) return null;
+
+    return this.withNick(this.nick);
+  }
+
+  // For code that runs once registered: registration needs a nick, and nothing clears one.
+  get registeredUser(): User {
+    assert(this.nick !== null, "a registered session has a nick");
 
     return this.withNick(this.nick);
   }

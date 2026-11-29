@@ -24,9 +24,7 @@ function fail(ctx: Context, command: TextCommand, code: string, ...params: reado
 async function sendText(ctx: Context, msg: Message, command: TextCommand): Promise<void> {
   const { state } = ctx;
   const [targets = "", text = ""] = msg.params;
-  const from = state.user;
-
-  if (from === null) return;
+  const from = state.registeredUser;
 
   if (targets === "") {
     fail(ctx, command, ERR.NORECIPIENT, `No recipient given (${command})`);
@@ -97,6 +95,6 @@ async function sendText(ctx: Context, msg: Message, command: TextCommand): Promi
 }
 
 export const commands: readonly Command[] = [
-  { name: "PRIVMSG", min: 0, registered: true, handle: (ctx, msg) => sendText(ctx, msg, ChatCommand.Privmsg) },
-  { name: "NOTICE", min: 0, registered: true, handle: (ctx, msg) => sendText(ctx, msg, ChatCommand.Notice) },
+  { name: ChatCommand.Privmsg, min: 0, registered: true, handle: (ctx, msg) => sendText(ctx, msg, ChatCommand.Privmsg) },
+  { name: ChatCommand.Notice, min: 0, registered: true, handle: (ctx, msg) => sendText(ctx, msg, ChatCommand.Notice) },
 ];

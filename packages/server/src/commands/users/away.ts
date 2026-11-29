@@ -16,9 +16,7 @@ export const commands: readonly Command[] = [
 
       state.away = text === "" ? null : text;
 
-      const user = state.user;
-
-      if (user !== null) await ctx.request(RequestKind.Away, { id: state.nextId("away"), user });
+      await ctx.request(RequestKind.Away, { id: state.nextId("away"), user: state.registeredUser });
 
       if (state.away === null) ctx.numeric(RPL.UNAWAY, "You are no longer marked as being away");
       else ctx.numeric(RPL.NOWAWAY, "You have been marked as being away");

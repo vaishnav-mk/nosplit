@@ -34,10 +34,8 @@ async function kick(ctx: Context, channel: string, nick: string, reason: string)
 
 async function invite(ctx: Context, nick: string, channel: string): Promise<void> {
   const { state } = ctx;
-  const from = state.user;
+  const from = state.registeredUser;
   const owner = await ctx.request(RequestKind.Whois, { name: nick });
-
-  if (from === null) return;
 
   if (owner === null) {
     ctx.numeric(ERR.NOSUCHNICK, nick, "No such nick/channel");

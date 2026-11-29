@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import * as v from "valibot";
 
 export const Skin = { Classic: "classic", Kumo: "kumo" } as const;
 
@@ -39,12 +40,13 @@ export function usePref<T extends string>(key: string, decode: (stored: string |
   return [value, update];
 }
 
-export const decodeSkin = (stored: string | null): Skin => (stored === Skin.Kumo ? Skin.Kumo : Skin.Classic);
+// Stored values are untrusted (old versions, other tabs, hand edits): anything unexpected falls back to the default.
+export const decodeSkin = (stored: string | null): Skin => v.parse(v.fallback(v.picklist(Object.values(Skin)), Skin.Classic), stored);
 
 export const decodeTheme = (stored: string | null): Theme =>
-  stored === Theme.Light || stored === Theme.Dark ? stored : matchMedia("(prefers-color-scheme: dark)").matches ? Theme.Dark : Theme.Light;
+  v.parse(v.fallback(v.picklist(Object.values(Theme)), () => (matchMedia("(prefers-color-scheme: dark)").matches ? Theme.Dark : Theme.Light)), stored);
 
-export const decodeText = (stored: string | null): string => stored ?? "";
+export const decodeText = (stored: string | null): string => v.parse(v.fallback(v.string(), ""), stored);
 
 export const Flag = { On: "on", Off: "off" } as const;
 
@@ -52,7 +54,7 @@ export type Flag = (typeof Flag)[keyof typeof Flag];
 
 /** On by default only where there's room for it; /nicklist overrides either way. */
 export const decodeNicklist = (stored: string | null): Flag =>
-  stored === Flag.On || stored === Flag.Off ? stored : matchMedia("(min-width: 768px)").matches ? Flag.On : Flag.Off;
+  v.parse(v.fallback(v.picklist(Object.values(Flag)), () => (matchMedia("(min-width: 768px)").matches ? Flag.On : Flag.Off)), stored);
 
 /** Where desktop clients connect. Plain text for now; TLS on the same port is planned. */
 export const TCP_HOST = "irc.vaishnav.one";

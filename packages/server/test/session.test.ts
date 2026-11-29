@@ -73,7 +73,7 @@ describe("registration", () => {
     await register(client, "dave");
     client.transport.input("QUIT :gone");
     await client.done;
-    expect(client.transport.take()).toEqual([":dave!~dave@cloaked.test QUIT :Quit: gone", "ERROR :Closing Link: cloaked.test (Quit: gone)"]);
+    expect(client.transport.take()).toEqual([":dave!~dave@cloaked.test QUIT :Quit: gone", "ERROR :Quit: gone"]);
     expect(client.transport.closeReason).toBe("Quit: gone");
   });
 

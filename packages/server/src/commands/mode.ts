@@ -1,12 +1,13 @@
 import { ERR, fold, formatModes, isChannelName, message, parseModes, RPL, type ModeChange } from "@nosplit/protocol";
 
 import type { Context } from "../session/context.ts";
+import { refreshUser } from "../session/login.ts";
 import { isChannel } from "../session/renderers.ts";
-import { CHANNEL_MODES, CHANNELLEN, CHANTYPES } from "../shared/limits.ts";
+import { CHANNEL_MODES, CHANNELLEN, CHANTYPES, USER_MODES } from "../shared/limits.ts";
 import type { Command } from "./command.ts";
 
 // User modes a client may set on itself; o comes from OPER and can only be dropped.
-const SELF_SET = "iw";
+const SELF_SET = USER_MODES.replace("o", "");
 
 async function channelMode(ctx: Context, channel: string, modes: string | undefined, args: readonly string[]): Promise<void> {
   if (!isChannelName(channel, CHANTYPES, CHANNELLEN)) {
@@ -61,7 +62,7 @@ async function userMode(ctx: Context, target: string, modes: string | undefined)
 
   for (const mode of modes) {
     if (mode === "+" || mode === "-") add = mode === "+";
-    else if (!SELF_SET.includes(mode) && mode !== "o") unknown = true;
+    else if (!USER_MODES.includes(mode)) unknown = true;
     else if (held.has(mode) !== add && (SELF_SET.includes(mode) || !add)) {
       if (add) held.add(mode);
       else held.delete(mode);
@@ -76,6 +77,8 @@ async function userMode(ctx: Context, target: string, modes: string | undefined)
 
   state.modes = [...held].sort().join("");
   ctx.send(message("MODE", [state.target, ...formatModes(applied)], state.source));
+  // WHO masks and LUSERS read +i and +o from the nick owner and Directory; channels keep the member's copy.
+  await refreshUser(ctx);
 }
 
 export const commands: readonly Command[] = [

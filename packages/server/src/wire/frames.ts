@@ -3,7 +3,7 @@ import type { MonitorReply, MonitorRequest, SetnameRequest } from "./ircv3.ts";
 import type { ChannelView, ChatEvent, NetworkEvent, Sequenced, User } from "./events.ts";
 import type { InviteDelivery } from "./modes.ts";
 import type { ChannelOp, OpReply } from "./ops.ts";
-import type { AwayRequest, DmOutcome, Lusers, Presence, Profile, WhoQuery, WhowasEntry } from "./queries.ts";
+import type { AwayRequest, DmOutcome, Lusers, LusersQuery, Presence, Profile, WhoQuery, WhowasEntry } from "./queries.ts";
 
 export interface Joined {
   readonly name: string;
@@ -96,7 +96,7 @@ export interface RelayRequests {
   readonly who: { readonly req: WhoQuery; readonly res: readonly NickOwner[] };
   readonly profile: { readonly req: NameQuery; readonly res: Profile | null };
   readonly whowas: { readonly req: NameQuery; readonly res: readonly WhowasEntry[] };
-  readonly lusers: { readonly req: Empty; readonly res: Lusers };
+  readonly lusers: { readonly req: LusersQuery; readonly res: Lusers };
   readonly setname: { readonly req: SetnameRequest; readonly res: Outcome };
   readonly monitor: { readonly req: MonitorRequest; readonly res: MonitorReply };
 }

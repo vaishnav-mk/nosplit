@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { capNotify } from "../src/session/caps.ts";
+import { msgidOf } from "../src/session/msgid.ts";
 import { register, settle, TestNetwork, type TestClient } from "./support/network.ts";
 
 // Batch ids are random; name them by order of appearance.
@@ -42,7 +43,7 @@ describe("labeled-response", () => {
       "@label=2 :irc.test PONG irc.test tok",
       "@label=3 :irc.test 421 alice NONEXISTENT_COMMAND :Unknown command",
       "@label=4 :irc.test BATCH +b1 labeled-response",
-      "@msgid=event2;batch=b1 :alice!~alice@cloaked.test JOIN #room",
+      `@msgid=${msgidOf("event2")};batch=b1 :alice!~alice@cloaked.test JOIN #room`,
       "@batch=b1 :irc.test 353 alice = #room @alice",
       "@batch=b1 :irc.test 366 alice #room :End of /NAMES list",
       ":irc.test BATCH -b1",

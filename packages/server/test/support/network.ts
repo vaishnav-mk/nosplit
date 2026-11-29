@@ -67,7 +67,9 @@ export class TestNetwork {
       const store = this.#store(name);
       const topic = store.setting("topic");
 
-      return { name: store.setting("name") ?? name, seq: store.seq(), topic: topic === null ? null : JSON.parse(topic), members: store.members() };
+      const modes = store.setting("modes") ?? "";
+
+      return { name: store.setting("name") ?? name, seq: store.seq(), topic: topic === null ? null : JSON.parse(topic), members: store.members(), modes };
     },
     dm: (_sid, { to, event }) => {
       const owner = this.#owners.get(fold(to));
@@ -97,7 +99,10 @@ export class TestNetwork {
       return { ok: true };
     },
     counts: () => ({ users: this.#owners.size, channels: this.#channels.values().filter((store) => store.count() > 0).toArray().length }),
-    list: () => [],
+    list: () =>
+      [...this.#channels.values()].flatMap((store) =>
+        store.count() === 0 ? [] : [{ name: store.setting("name") ?? "", users: store.count(), topic: "", secret: /[sp]/.test(store.setting("modes") ?? "") }],
+      ),
     ...queryHandlers(this.#queries),
     ...ircv3Handlers({ owners: this.#owners, channelsOf: (sid) => this.#channelsOf(sid), op: (channel, sid, op) => this.#op(channel, sid, op) }),
     ...accountHandlers({ owners: this.#owners, links: this.#links, channelsOf: (sid) => this.#channelsOf(sid), op: (channel, sid, op) => this.#op(channel, sid, op) }),

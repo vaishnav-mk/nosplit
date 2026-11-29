@@ -1,6 +1,7 @@
 import { format } from "@nosplit/protocol";
 import { describe, expect, it } from "vitest";
 
+import { msgidOf } from "../src/session/msgid.ts";
 import { renderEvent } from "../src/session/render.ts";
 import type { ClientView } from "../src/session/renderers.ts";
 import type { NetworkEvent, User } from "../src/wire/events.ts";
@@ -19,7 +20,7 @@ describe("ircv3 tags", () => {
   const tagmsg: NetworkEvent = { kind: "message", id: "t1", at: 0, sid: "a", from: alice, command: "TAGMSG", target: "#c", text: "", tags: [["+typing", "active"]] };
 
   it("puts msgid on every relayed event and account with account-tag", () => {
-    expect(line(view("message-tags", "account-tag"), join)).toBe("@msgid=j1;account=alice :alice!~a@h.test JOIN #c");
+    expect(line(view("message-tags", "account-tag"), join)).toBe(`@msgid=${msgidOf("j1")};account=alice :alice!~a@h.test JOIN #c`);
     expect(line(view(), join)).toBe(":alice!~a@h.test JOIN #c");
   });
 

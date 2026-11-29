@@ -18,6 +18,9 @@ export function prefixOf(mode: string): string {
   return PREFIX_CHARS[PREFIX_MODES.indexOf(mode)] ?? "";
 }
 
+// User modes: i and w are self-set, o comes from OPER (004, MODE).
+export const USER_MODES = "iow";
+
 // Channel modes a new channel starts with.
 export const DEFAULT_CHANNEL_MODES = "nt";
 

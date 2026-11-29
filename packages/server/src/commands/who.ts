@@ -2,6 +2,7 @@ import { RPL } from "@nosplit/protocol";
 
 import { isMask } from "../objects/directory/match.ts";
 import type { Context } from "../session/context.ts";
+import { hidden } from "../session/render.ts";
 import { isChannel } from "../session/renderers.ts";
 import type { Command } from "./command.ts";
 import { parseWhoOptions, whoFlags, whoxParams, type WhoRow } from "./whox.ts";
@@ -10,9 +11,9 @@ import { parseWhoOptions, whoFlags, whoxParams, type WhoRow } from "./whox.ts";
 async function channelRows(ctx: Context, name: string): Promise<WhoRow[]> {
   const view = await ctx.request("channel", { name });
 
-  if (view === null) return [];
-
   const inside = ctx.state.joined(name) !== undefined;
+
+  if (view === null || (hidden(view) && !inside)) return [];
 
   return view.members
     .filter((member) => inside || member.user.modes?.includes("i") !== true)

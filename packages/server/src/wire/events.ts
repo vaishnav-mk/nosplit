@@ -115,6 +115,8 @@ export interface ChannelView {
   readonly seq: number;
   readonly topic: Topic | null;
   readonly members: readonly Member[];
+  // fixups: flag modes set, sorted ("nst"). Absent from channels on older code; +s/+p hide the channel from non-members.
+  readonly modes?: string | undefined;
 }
 
 export interface Sequenced {

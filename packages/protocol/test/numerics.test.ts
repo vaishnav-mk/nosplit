@@ -15,6 +15,7 @@ describe("numerics", () => {
     expect(ERR.SASLFAIL).toBe("904");
     expect(ERR.MONLISTFULL).toBe("734");
     expect(ERR.INVALIDCAPCMD).toBe("410");
+    expect(ERR.BANLISTFULL).toBe("478");
   });
 
   it("uses three digit codes, unique within each object", () => {

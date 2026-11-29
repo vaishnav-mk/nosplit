@@ -3,6 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 import { log } from "../../shared/log.ts";
 import type { NickOwner } from "../../wire/frames.ts";
 import type { WhowasEntry } from "../../wire/queries.ts";
+import { userShard } from "../directory/shards.ts";
+import type { Directory } from "../directory/directory.ts";
 import { Watchers } from "./monitor.ts";
 
 const OWNER = "owner";
@@ -71,7 +73,7 @@ export class Nick extends DurableObject<Env> {
 
     if (current.registered === true) await this.#watchers.notify(current.user, sid, false);
 
-    await this.#directory(() => this.env.DIRECTORY.getByName("directory").dropUser(current.user.nick, sid));
+    await this.#directory((shard) => shard.dropUser(current.user.nick, sid));
   }
 
   // MONITOR: starts watching for a relay's session (stops for a null relay); returns the owner while online.
@@ -92,11 +94,11 @@ export class Nick extends DurableObject<Env> {
     // Awaited, so watchers hear of a nick before its owner's registration or NICK completes, like a single server.
     if (owner.registered === true && (was?.registered !== true || was.sid !== owner.sid)) await this.#watchers.notify(owner.user, owner.sid, true);
 
-    await this.#directory(() => this.env.DIRECTORY.getByName("directory").putUser(owner));
+    await this.#directory((shard) => shard.putUser(owner));
   }
 
   // Directory is an index; a failed update must not fail the claim.
-  async #directory(update: () => Promise<void>): Promise<void> {
-    await update().catch((error: Error) => log("directory_failed", { nick: this.ctx.id.name ?? "", error: String(error) }));
+  async #directory(update: (shard: DurableObjectStub<Directory>) => Promise<void>): Promise<void> {
+    await update(this.env.DIRECTORY.getByName(userShard(this.ctx.id.name ?? ""))).catch((error: Error) => log("directory_failed", { nick: this.ctx.id.name ?? "", error: String(error) }));
   }
 }

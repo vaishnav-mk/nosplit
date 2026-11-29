@@ -1,4 +1,4 @@
-import { ERR, isValidNick, message } from "@nosplit/protocol";
+import { ERR, fold, isValidNick, message } from "@nosplit/protocol";
 
 import { NICKLEN, REALNAMELEN, USERLEN } from "../shared/limits.ts";
 import type { Command } from "./command.ts";
@@ -6,6 +6,9 @@ import type { Command } from "./command.ts";
 // Idents go into every source mask, so keep them to characters no client parses specially.
 const IDENT_UNSAFE = /[^A-Za-z0-9._-]/g;
 const GHOST_WAIT_MS = 500;
+
+// Service names, folded; Ergo refuses the same set with 432. NickServ is built in (services/nickserv.ts).
+const RESERVED = new Set(["chanserv", "nickserv", "hostserv", "histserv", "operserv", "memoserv", "botserv", "global"]);
 
 export const commands: readonly Command[] = [
   {
@@ -22,7 +25,7 @@ export const commands: readonly Command[] = [
         return;
       }
 
-      if (!isValidNick(nick, NICKLEN)) {
+      if (!isValidNick(nick, NICKLEN) || RESERVED.has(fold(nick))) {
         ctx.numeric(ERR.ERRONEUSNICKNAME, nick, "Erroneous nickname");
 
         return;
@@ -120,7 +123,7 @@ export const commands: readonly Command[] = [
     async handle(ctx, msg) {
       const reason = msg.params[0];
 
-      await ctx.quit(reason === undefined || reason === "" ? "Client Quit" : `Quit: ${reason}`);
+      await ctx.quit(reason === undefined || reason === "" ? "Quit" : `Quit: ${reason}`);
     },
   },
 ];

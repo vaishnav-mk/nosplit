@@ -1,6 +1,6 @@
 import { ERR, isChannelName, RPL } from "@nosplit/protocol";
 
-import { implicitNames, namesReplies } from "../session/render.ts";
+import { hidden, implicitNames, namesReplies } from "../session/render.ts";
 import type { Context } from "../session/context.ts";
 import { CHANNELLEN, CHANTYPES, TOPICLEN } from "../shared/limits.ts";
 import type { ChannelView } from "../wire/events.ts";
@@ -145,8 +145,9 @@ export const commands: readonly Command[] = [
       // 353s for each channel that exists, then one 366 naming the whole list (RFC 2812 3.2.5).
       for (const name of names) {
         const view = await existing(ctx, name);
+        const shown = view !== null && (!hidden(view) || ctx.state.joined(name) !== undefined);
 
-        for (const line of view === null ? [] : namesReplies(ctx.view, view).slice(0, -1)) ctx.send(line);
+        for (const line of shown ? namesReplies(ctx.view, view).slice(0, -1) : []) ctx.send(line);
       }
 
       ctx.numeric(RPL.ENDOFNAMES, names.join(","), "End of /NAMES list");

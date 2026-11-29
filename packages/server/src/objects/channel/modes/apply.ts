@@ -7,9 +7,6 @@ import type { ChannelStore, StoredMember } from "../store.ts";
 import { findMask, readList, writeList } from "./lists.ts";
 import { listReplies } from "./query.ts";
 
-// ERR_BANLISTFULL, missing from @nosplit/protocol's ERR table.
-const BANLISTFULL = "478";
-
 export interface ModeInput {
   readonly store: ChannelStore;
   readonly channel: string;
@@ -71,9 +68,8 @@ function flag({ input }: Step, { add, mode }: ModeChange): Result {
 }
 
 function key({ input }: Step, { add, mode, arg }: ModeChange): Result {
+  // Like Ergo, -k and -l always apply and show, set or not.
   if (!add) {
-    if (input.store.setting("key") === null) return null;
-
     input.store.set("key", null);
 
     return { add, mode, arg: "*" };
@@ -90,8 +86,6 @@ function key({ input }: Step, { add, mode, arg }: ModeChange): Result {
 
 function limit({ input }: Step, { add, mode, arg }: ModeChange): Result {
   if (!add) {
-    if (input.store.setting("limit") === null) return null;
-
     input.store.set("limit", null);
 
     return { add, mode, arg: null };
@@ -126,7 +120,7 @@ function list({ input, by }: Step, { add, mode, arg }: ModeChange): Result {
 
   if (existing !== undefined) return null;
 
-  if (entries.length >= MAXLIST) return { numeric: BANLISTFULL, params: [input.channel, mode, "Channel list is full"] };
+  if (entries.length >= MAXLIST) return { numeric: ERR.BANLISTFULL, params: [input.channel, mode, "Channel list is full"] };
 
   const { nick, user, host } = by.user;
 

@@ -141,7 +141,7 @@ describe("operators", () => {
     expect(alice.transport.take()).toEqual([
       ":ircop!~ircop@cloaked.test KILL alice :bye now",
       ":alice!~alice@cloaked.test QUIT :Killed (ircop (bye now))",
-      "ERROR :Closing Link: cloaked.test (Killed (ircop (bye now)))",
+      "ERROR :Killed (ircop (bye now))",
     ]);
     await settle();
     expect(op.transport.take()).toEqual([":irc.test 401 ircop nobody :No such nick/channel"]);

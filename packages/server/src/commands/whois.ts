@@ -47,6 +47,9 @@ function whoisReplies(ctx: Context, profile: Profile): void {
 
   if (user.secure === true) ctx.numeric(RPL.WHOISSECURE, nick, "is using a secure connection");
 
+  // User modes, to the user itself and to operators (Ergo's choice; modern lists 379 without saying who).
+  if (profile.owner.sid === ctx.state.sid || ctx.state.modes.includes("o")) ctx.numeric(RPL.WHOISMODES, nick, `is using modes +${user.modes ?? ""}`);
+
   const idle = Math.max(0, Math.floor((Date.now() - profile.active) / 1000));
 
   ctx.numeric(RPL.WHOISIDLE, nick, String(idle), String(Math.floor(profile.signon / 1000)), "seconds idle, signon time");

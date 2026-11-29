@@ -55,16 +55,18 @@ export function queryHandlers(network: QueryNetwork): QueryHandlers {
       const channels = network.channelsOf(owner.sid).map((folded) => {
         const store = network.store(folded);
 
-        return { name: store.setting("name") ?? folded, modes: store.member(owner.sid)?.modes ?? "" };
+        return { name: store.setting("name") ?? folded, modes: store.member(owner.sid)?.modes ?? "", channelModes: store.setting("modes") ?? "" };
       });
 
       return { owner, channels, signon: 1000, active: Date.now() };
     },
     whowas: (_sid, { name }) => network.whowas.get(fold(name)) ?? [],
     lusers: () => {
-      const users = [...network.owners.values()].filter((owner) => owner.registered === true).length;
+      const registered = [...network.owners.values()].filter((owner) => owner.registered === true);
+      const users = registered.length;
+      const holding = (mode: string) => registered.filter((owner) => owner.user.modes?.includes(mode) === true).length;
 
-      return { users, invisible: 0, unregistered: network.owners.size - users, opers: 0, channels: 0, max: users };
+      return { users, invisible: holding("i"), unregistered: network.owners.size - users, opers: holding("o"), channels: 0, max: users };
     },
   };
 }

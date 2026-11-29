@@ -79,7 +79,7 @@ describe("QUIT", () => {
 
     b.transport.input("QUIT :bye now");
     await settle();
-    expect(b.transport.take()).toEqual([":bob!~bob@cloaked.test QUIT :Quit: bye now", "ERROR :Closing Link: cloaked.test (Quit: bye now)"]);
+    expect(b.transport.take()).toEqual([":bob!~bob@cloaked.test QUIT :Quit: bye now", "ERROR :Quit: bye now"]);
     expect(a.transport.take()).toEqual([":bob!~bob@cloaked.test QUIT :Quit: bye now"]);
   });
 });

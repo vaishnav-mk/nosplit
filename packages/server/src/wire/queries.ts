@@ -45,6 +45,25 @@ export interface WhowasEntry {
   readonly at: number;
 }
 
+// fixups: the welcome burst takes a relay-cached answer; the LUSERS command always counts afresh.
+export interface LusersQuery {
+  readonly cached?: boolean | undefined;
+}
+
+// One user shard's share of LUSERS.
+export interface UserCounts {
+  readonly users: number;
+  readonly invisible: number;
+  readonly unregistered: number;
+  readonly opers: number;
+}
+
+// The "directory" object's part of LUSERS: channels formed and the peak user count.
+export interface LusersSummary {
+  readonly channels: number;
+  readonly max: number;
+}
+
 export interface Lusers {
   readonly users: number;
   readonly invisible: number;

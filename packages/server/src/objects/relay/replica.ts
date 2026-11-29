@@ -1,5 +1,6 @@
 import { formatSource } from "@nosplit/protocol";
 
+import { CHANNEL_MODES, DEFAULT_CHANNEL_MODES } from "../../shared/limits.ts";
 import type { ChannelView, EventKind, Member, NetworkEvent, Sequenced, Topic, User } from "../../wire/events.ts";
 
 type Applier<E extends NetworkEvent> = (replica: Replica, event: E) => void;
@@ -21,6 +22,10 @@ const APPLIERS: Appliers = {
   wallops: () => undefined,
   mode: (replica, event) => {
     for (const member of event.members) replica.put(member);
+
+    for (const { add, mode } of event.changes) {
+      if (CHANNEL_MODES.flags.includes(mode)) replica.modes = add ? [...new Set([...replica.modes, mode])].sort().join("") : replica.modes.replace(mode, "");
+    }
   },
   kick: (replica, event) => replica.remove(event.target),
   invite: () => undefined,
@@ -36,6 +41,7 @@ export class Replica {
   readonly name: string;
   seq: number;
   topic: Topic | null;
+  modes: string;
   // Sessions on this relay that are members.
   readonly local = new Set<string>();
   readonly #members = new Map<string, Member>();
@@ -45,6 +51,7 @@ export class Replica {
     this.name = view.name;
     this.seq = view.seq;
     this.topic = view.topic;
+    this.modes = view.modes ?? DEFAULT_CHANNEL_MODES;
     this.#relay = relay;
 
     for (const member of view.members) this.put(member);
@@ -80,8 +87,11 @@ export class Replica {
     this.#members.delete(sid);
     this.local.delete(sid);
 
-    // The channel resets when it empties; a relay that stays linked must not serve the old topic.
-    if (this.#members.size === 0) this.topic = null;
+    // The channel resets when it empties; a relay that stays linked must not serve the old topic or modes.
+    if (this.#members.size === 0) {
+      this.topic = null;
+      this.modes = DEFAULT_CHANNEL_MODES;
+    }
   }
 
   rename(sid: string, nick: string): void {
@@ -102,6 +112,6 @@ export class Replica {
   }
 
   view(): ChannelView {
-    return { name: this.name, seq: this.seq, topic: this.topic, members: [...this.#members.values()] };
+    return { name: this.name, seq: this.seq, topic: this.topic, members: [...this.#members.values()], modes: this.modes };
   }
 }

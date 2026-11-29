@@ -25,7 +25,7 @@ function channel(): MemoryStore {
 }
 
 describe("mode op", () => {
-  it("normalizes limits, ignores no-op changes and hides the key from non-members", () => {
+  it("normalizes limits, ignores no-op flags, always applies -k (like Ergo) and hides the key from non-members", () => {
     const store = channel();
 
     const { items } = apply(store, "a", {
@@ -38,7 +38,7 @@ describe("mode op", () => {
       ],
     });
 
-    expect(items.map((item) => item.event)).toMatchObject([{ kind: "mode", changes: [{ add: true, mode: "l", arg: "5" }, { add: true, mode: "k", arg: "pw" }] }]);
+    expect(items.map((item) => item.event)).toMatchObject([{ kind: "mode", changes: [{ add: true, mode: "l", arg: "5" }, { add: false, mode: "k", arg: "*" }, { add: true, mode: "k", arg: "pw" }] }]);
     expect(apply(store, "x", { kind: "mode", changes: [] }).reply).toMatchObject({ numerics: [{ numeric: "324", params: ["#c", "+ntlk", "5"] }, { numeric: "329", params: ["#c", "5"] }] });
     expect(apply(store, "b", { kind: "mode", changes: [] }).reply).toMatchObject({ numerics: [{ params: ["#c", "+ntlk", "5", "pw"] }, {}] });
   });

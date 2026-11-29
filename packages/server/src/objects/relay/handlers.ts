@@ -1,7 +1,7 @@
 import { fold } from "@nosplit/protocol";
 
 import type { NetworkEvent } from "../../wire/events.ts";
-import type { Counts, RelayFrame, ReplyOf, RequestKind, RequestOf } from "../../wire/frames.ts";
+import type { Counts, ListEntry, RelayFrame, ReplyOf, RequestKind, RequestOf } from "../../wire/frames.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
@@ -30,12 +30,14 @@ export interface RelayCore {
   attachment(sid: string): Attachment | null;
   save(attachment: Attachment): void;
   deliver(sids: Iterable<string>, frame: RelayFrame): void;
-  deliverTo(sid: string, event: NetworkEvent): boolean;
+  deliverTo(sid: string, event: NetworkEvent, nick?: string): boolean;
   nick(name: string): DurableObjectStub<Nick>;
   readonly relays: DurableObjectNamespace<Relay>;
   channel(name: string): DurableObjectStub<Channel>;
   readonly directory: DurableObjectStub<Directory>;
   counts(): Promise<Counts>;
+  // scale: LIST through the relay's cache.
+  list(): Promise<readonly ListEntry[]>;
   report(): void;
   // accounts: ACCOUNT, POOL and NOSPLIT_OPERS, and WALLOPS to every local session.
   readonly bindings: Env;
@@ -111,7 +113,7 @@ export const HANDLERS: Handlers = {
       core.routes.set(to, route, Date.now());
 
       const [delivered, away] = await Promise.all([
-        route.relay === core.name ? core.deliverTo(route.sid, event) : core.relays.getByName(route.relay).deliverTo(route.sid, event),
+        route.relay === core.name ? core.deliverTo(route.sid, event, to) : core.relays.getByName(route.relay).deliverTo(route.sid, event, to),
         event.command === "PRIVMSG" ? queries.awayOf(core, route) : undefined,
       ]);
 
@@ -137,7 +139,7 @@ export const HANDLERS: Handlers = {
     return { ok: true };
   },
   counts: (core) => core.counts(),
-  list: (core) => core.directory.list(),
+  list: (core) => core.list(),
   away: queries.away,
   registered: queries.registered,
   who: queries.who,

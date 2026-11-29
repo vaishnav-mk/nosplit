@@ -32,6 +32,14 @@ describe("normalise", () => {
     expect(texts(a)[2]).toBe("@msgid=*;time=* :you!u@<host> PRIVMSG #c :hi user@example");
   });
 
+  it("masks BATCH reference ids, not just the batch tag", () => {
+    const a = transcript("s", [":s 001 me :hi", ":s BATCH +7f3a chathistory #c", "@batch=7f3a :you!u@h PRIVMSG #c :x", ":s BATCH -7f3a"]);
+    const b = transcript("s", [":s 001 me :hi", ":s BATCH +1 chathistory #c", "@batch=1 :you!u@h2 PRIVMSG #c :x", ":s BATCH -1"]);
+
+    expect(texts(a)).toEqual(texts(b));
+    expect(texts(a)[1]).toBe(":<server> BATCH +* chathistory #c");
+  });
+
   it("sorts NAMES across lines and WHO rows, collapses MOTD and LUSERS", () => {
     const a = transcript("s", [":s 375 me :- s motd", ":s 372 me :- hi", ":s 376 me :End", ":s 251 me :x", ":s 353 me = #c :b @a", ":s 353 me = #c :c", ":s 366 me #c :End", ":s 352 me #c u h s b H :0 B", ":s 352 me #c u h s a H :0 A"]);
     const b = transcript("s", [":s 422 me :No MOTD", ":s 251 me :y", ":s 255 me :z", ":s 353 me = #c :c b @a", ":s 366 me #c :End of /NAMES", ":s 352 me #c u h2 s a H :0 A", ":s 352 me #c u h3 s b H :0 B"]);

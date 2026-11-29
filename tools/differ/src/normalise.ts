@@ -31,6 +31,11 @@ function normaliseParam(param: string, index: number, m: Message, server: string
     return "<server>";
   }
 
+  // BATCH +id / -id: reference ids are the server's choice, like the batch tag that is masked to match them.
+  if (m.command === "BATCH" && index === 0) {
+    return `${param.slice(0, 1)}*`;
+  }
+
   if (REGISTRATION_TEXT.has(m.command) && index > 0) {
     return "<text>";
   }

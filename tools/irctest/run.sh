@@ -3,6 +3,9 @@
 #
 # usage: tools/irctest/run.sh <host> <port[,port,...]> <label> [extra pytest args...]
 #
+# Extra args reach pytest as given, so quote a -k expression: -k "WhoTestCase or ListTestCase".
+# Test paths (irctest/server_tests/who.py, ...::Class::test) replace the default irctest/server_tests.
+#
 # Several comma-separated ports (independent servers, e.g. several Ergo containers) run
 # in parallel with pytest-xdist, one worker per port. One port runs serially: irctest
 # reuses nicks and channel names, so parallel workers on one server collide.
@@ -49,16 +52,24 @@ if [ "$workers" -gt 1 ] && "$venv/bin/python" -c 'import xdist' 2>/dev/null; the
   parallel="-n $workers"
 fi
 
+# Paths among the extra args narrow the run; otherwise the whole server_tests directory.
+targets="irctest/server_tests"
+for arg in "$@"; do
+  case "$arg" in
+    irctest/* | *.py | *::*) targets="" ;;
+  esac
+done
+
 args="--timeout ${IRCTEST_TIMEOUT:-60} $parallel $*"
 started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 t0="$(date +%s)"
 echo "irctest $label: $host:$ports, pytest $args"
 
-# shellcheck disable=SC2086 # $args is a word list on purpose
+# shellcheck disable=SC2086 # $targets and $parallel are word lists on purpose; "$@" keeps each extra arg whole
 (cd "$vendor" && PYTHONPATH="$dir" IRCTEST_SERVER_HOSTNAME="$host" IRCTEST_SERVER_PORT="${ports%%,*}" \
   IRCTEST_SERVER_PORTS="$ports" "$venv/bin/python" -m pytest -p external -p no:cacheprovider \
-  --controller irctest.controllers.external_server irctest/server_tests \
-  --junitxml "$out/junit.xml" -q -rN $args > "$out/pytest.log" 2>&1) || true
+  --controller irctest.controllers.external_server $targets \
+  --junitxml "$out/junit.xml" -q -rN --timeout "${IRCTEST_TIMEOUT:-60}" $parallel "$@" > "$out/pytest.log" 2>&1) || true
 
 tail -1 "$out/pytest.log"
 node "$dir/src/summary.ts" --dir "$out" --label "$label" --target "$host:$ports" --commit "$IRCTEST_COMMIT" \

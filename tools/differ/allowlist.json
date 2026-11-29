@@ -5,6 +5,28 @@
       "action": "drop",
       "match": "^\\* \\*\\*\\* ",
       "reason": "Pre-registration server notices ('NOTICE * :*** Looking up your hostname') are informational and server-specific; modern.ircdocs.horse does not require them."
+    },
+    {
+      "command": "312",
+      "action": "drop",
+      "reason": "nosplit sends RPL_WHOISSERVER in WHOIS and after each WHOWAS 314, as modern.ircdocs.horse and RFC 2812 list them; Ergo omits it (docs/notes/queries.md)."
+    },
+    {
+      "command": "338",
+      "action": "drop",
+      "reason": "Ergo shows RPL_WHOISACTUALLY (the real IP) on a self-WHOIS; nosplit never reveals IPs, only cloaked hosts (docs/notes/fixups.md)."
+    },
+    {
+      "command": "671",
+      "action": "drop",
+      "reason": "RPL_WHOISSECURE follows the harness transport: the differ reaches Ergo over plain TCP and nosplit over wss through tools/shim."
+    },
+    {
+      "command": "324",
+      "action": "mask",
+      "params": [2],
+      "match": "^\\S+ \\S+ \\+C?nt$",
+      "reason": "Default modes of a fresh channel are config: Ergo's default is +Cnt, nosplit's +nt (irctest no_ctcp expects CTCP to pass before +C). Only the untouched default is masked."
     }
   ]
 }

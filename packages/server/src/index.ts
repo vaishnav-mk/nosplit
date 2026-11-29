@@ -1,6 +1,6 @@
 import hunter2 from "@nosplit/hunter2/wasm/hunter2.wasm";
 
-import { app } from "./api.ts";
+import { http } from "./api.ts";
 import { serve } from "./serve.ts";
 import { isolateColo, regionOf } from "./shared/topology/regions.ts";
 import { parsePeer, TcpTransport } from "./transport/tcp.ts";
@@ -42,5 +42,5 @@ export default {
     await transport.closed;
   },
 
-  fetch: app.fetch,
+  fetch: http,
 } satisfies ExportedHandler<Env>;

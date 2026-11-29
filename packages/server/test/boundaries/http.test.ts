@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { app } from "../../src/api.ts";
+import { http } from "../../src/api.ts";
+
+// Workers' crypto.subtle has timingSafeEqual and Node's doesn't; timing doesn't matter in a test.
+Object.assign(crypto.subtle, { timingSafeEqual: (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]) });
 
 const TOKEN = "sekrit-token";
 
@@ -24,8 +27,9 @@ const fakeEnv = (token = TOKEN) => ({
 type Call = { readonly path: string; readonly method?: string; readonly auth?: string; readonly token?: string };
 
 async function call({ path, method = "GET", auth = `Bearer ${TOKEN}`, token }: Call): Promise<[number, string]> {
-  // The routes under test touch only the bindings fakeEnv provides.
-  const response = await app.request(path, { method, headers: auth === "" ? {} : { Authorization: auth } }, fakeEnv(token));
+  const request = new Request(`https://nosplit.test${path}`, { method, headers: auth === "" ? {} : { Authorization: auth } });
+  // SAFETY: the routes under test touch only the bindings fakeEnv provides, and none of them uses the context.
+  const response = await http(request, fakeEnv(token) as never, {} as ExecutionContext);
 
   return [response.status, await response.text()];
 }
@@ -69,6 +73,7 @@ describe("/api/debug", () => {
     expect(await call({ path: "/api/debug/bogus/x" })).toEqual([404, OBJECTS]);
     expect(await call({ path: "/api/debug" })).toEqual([404, OBJECTS]);
     expect(await call({ path: "/api/debug/nick/x/restart", method: "POST" })).toEqual([404, OBJECTS]);
+    expect(await call({ path: "/api/debug/relay/%E0%A4%A" })).toEqual([404, OBJECTS]);
   });
 });
 

@@ -15,5 +15,5 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Swarm", "Conductor"] }],
   // Service-binding mode (plan "via": "binding"). Point at the target Worker's script name.
-  "services": [{ "binding": "TARGET", "service": "nosplit-dev-core" }]
+  "services": [{ "binding": "TARGET", "service": "nosplit-dev-scale" }]
 }

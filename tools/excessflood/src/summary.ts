@@ -21,6 +21,10 @@ export interface TimingRow extends Quantiles {
   readonly kind: Timing;
 }
 
+export interface RegionTimingRow extends TimingRow {
+  readonly region: string;
+}
+
 export interface Summary {
   readonly runId: string;
   readonly label: string;
@@ -38,6 +42,8 @@ export interface Summary {
   readonly loss: number;
   readonly errorRate: number;
   readonly timings: readonly TimingRow[];
+  // Register and join per bot region: where the server's round trips cost most.
+  readonly regionTimings: readonly RegionTimingRow[];
   readonly latency: Quantiles;
   readonly pairs: readonly PairRow[];
   readonly regions: readonly RegionRow[];
@@ -68,6 +74,7 @@ function histogramOf<K>(map: Map<K, Histogram>, key: K): Histogram {
 
 export function summarize(head: RunHead, stats: readonly SwarmStats[], failures: Counts): Summary {
   const timings = new Map<Timing, Histogram>();
+  const regionTimings = new Map<string, Map<Timing, Histogram>>();
   const pairs = new Map<string, Histogram>();
   const all = histogram();
   const sentBy = new Map<string, number>();
@@ -79,7 +86,13 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
   let phase: Phase = stats.length === 0 ? "connecting" : "stopped";
 
   for (const s of stats) {
-    for (const { key, h } of s.timings) mergeWire(histogramOf(timings, key), h);
+    for (const { key, h } of s.timings) {
+      mergeWire(histogramOf(timings, key), h);
+      const byKind = regionTimings.get(s.region) ?? new Map<Timing, Histogram>();
+
+      regionTimings.set(s.region, byKind);
+      mergeWire(histogramOf(byKind, key), h);
+    }
 
     for (const { key, h } of s.latency) {
       mergeWire(histogramOf(pairs, key), h);
@@ -128,6 +141,9 @@ export function summarize(head: RunHead, stats: readonly SwarmStats[], failures:
     loss: expected === 0 ? 0 : Math.max(0, 1 - received / expected),
     errorRate: bots === 0 ? 0 : faults / bots,
     timings: [...timings].map(([kind, h]) => ({ kind, ...quantiles(h) })),
+    regionTimings: [...regionTimings]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .flatMap(([region, byKind]) => [...byKind].map(([kind, h]) => ({ region, kind, ...quantiles(h) }))),
     latency: quantiles(all),
     pairs: [...pairs].sort((a, b) => a[0].localeCompare(b[0])).map(([pair, h]) => ({ pair, ...quantiles(h) })),
     regions: rows.sort((a, b) => a.region.localeCompare(b.region)),

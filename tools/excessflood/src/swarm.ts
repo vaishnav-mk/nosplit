@@ -60,6 +60,8 @@ export class Swarm extends DurableObject<Env> {
       } catch (error) {
         this.recorder.error(`batch:${String(error)}`);
       }
+
+      await scheduler.wait(order.plan.dialEveryMs);
     }
   }
 
@@ -72,7 +74,15 @@ export class Swarm extends DurableObject<Env> {
 
   private async dial(order: SwarmOrder, bot: Bot): Promise<void> {
     const url = order.plan.target.replace(/^ws/, "http");
-    const init = { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "text.ircv3.net" } };
+    const headers = new Headers({ Upgrade: "websocket", "Sec-WebSocket-Protocol": "text.ircv3.net" });
+
+    // A binding call carries no request.cf, so nosplit would put every bot in one region; the token lets us name it.
+    if (order.plan.via === "binding" && this.env.LOADTEST_TOKEN !== undefined) {
+      headers.set("X-Loadtest-Token", this.env.LOADTEST_TOKEN);
+      headers.set("X-Loadtest-Region", order.region);
+    }
+
+    const init = { headers };
     // An abort signal would also kill the open socket later, so time out with a race instead.
     const timeout = scheduler.wait(DIAL_TIMEOUT_MS).then(() => null);
     bot.dialing(Date.now());

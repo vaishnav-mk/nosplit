@@ -1,0 +1,6 @@
+{ "label": "scale-ramp", "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc", "via": "binding",
+  "bots": 1000, "botsPerSwarm": 50, "regions": ["wnam", "eeur", "apac"],
+  "connectConcurrency": 1, "dialEveryMs": 1500,
+  "channels": { "smallSize": 10, "big": 1, "bigEvery": 3 }, "rate": { "small": 0.05, "big": 0.001 },
+  "warmupS": 120, "durationS": 60, "drainS": 10,
+  "ramp": { "start": 1000, "step": 1000, "max": 5000, "maxErrorRate": 0.01, "maxP99Ms": 2000, "maxLoss": 0.01 } }

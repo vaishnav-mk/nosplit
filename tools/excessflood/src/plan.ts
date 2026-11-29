@@ -24,6 +24,9 @@ export const PlanSchema = v.object({
   botsPerSwarm: count(1, 5_000),
   regions: v.optional(v.pipe(v.array(v.picklist(REGIONS)), v.minLength(1)), [...REGIONS]),
   connectConcurrency: v.optional(count(1, 64), 6),
+  // Pause between dial batches. Without it a swarm dials as fast as the target answers, and every big-channel
+  // member joins within seconds: a join storm costs O(members^2) JOIN deliveries, which is a test of its own.
+  dialEveryMs: v.optional(count(0, 60_000), 0),
   channels: v.object({
     smallSize: count(2, 1_000_000),
     big: v.optional(count(0, 100), 0),

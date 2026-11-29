@@ -1,0 +1,26 @@
+{
+ "label": "scale-5000",
+ "target": "wss://nosplit-dev-scale.wishee.workers.dev/irc",
+ "via": "binding",
+ "bots": 5000,
+ "botsPerSwarm": 50,
+ "regions": [
+  "wnam",
+  "eeur",
+  "apac"
+ ],
+ "connectConcurrency": 1,
+ "dialEveryMs": 1500,
+ "channels": {
+  "smallSize": 10,
+  "big": 1,
+  "bigEvery": 3
+ },
+ "rate": {
+  "small": 0.05,
+  "big": 0.001
+ },
+ "warmupS": 120,
+ "durationS": 60,
+ "drainS": 10
+}

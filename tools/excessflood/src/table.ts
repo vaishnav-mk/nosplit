@@ -72,6 +72,12 @@ export function markdown(label: string, steps: readonly Summary[], verdicts: rea
   lines.push("", "| timing | n | p50 | p90 | p99 | max |", "|---|---:|---:|---:|---:|---:|");
 
   for (const t of last.timings) lines.push(`| ${t.kind} | ${t.n} | ${t.p50} | ${t.p90} | ${t.p99} | ${t.max} |`);
+  lines.push("", "| region | timing | n | p50 | p90 | p99 | max |", "|---|---|---:|---:|---:|---:|---:|");
+
+  for (const t of last.regionTimings) {
+    if (t.kind === "register" || t.kind === "join") lines.push(`| ${t.region} | ${t.kind} | ${t.n} | ${t.p50} | ${t.p90} | ${t.p99} | ${t.max} |`);
+  }
+
   lines.push("", "| fault | count |", "|---|---:|");
 
   for (const c of [...last.errors, ...last.disconnects]) lines.push(`| ${c.key.replaceAll("|", "/")} | ${c.n} |`);

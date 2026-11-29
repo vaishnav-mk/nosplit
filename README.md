@@ -22,7 +22,8 @@ node tools/shim/src/main.ts --listen 127.0.0.1:6667 --url wss://nosplit.wishee.w
 Each connection is a session in the Worker, behind a transport that hides TCP versus wss. Sessions talk to a relay
 Durable Object in their region. Relays link to the channels their sessions are in, keep a copy of each one for NAMES and
 WHO, and fan its events out. So a channel sends each event once per relay, not once per member. Relays scale out per
-region through a topology published to KV. TLS on the TCP port is terminated in the Worker by
+region through a topology published to KV. Deploys don't restart objects: code updates wait until an object
+hibernates (up to a day), and objects restart only when the wire protocol version goes up. TLS on the TCP port is terminated in the Worker by
 [`hunter2`](packages/hunter2), BearSSL compiled to WebAssembly.
 
 ## Numbers

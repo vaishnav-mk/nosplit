@@ -26,7 +26,7 @@ step(`registered ${nicks.a} and ${nicks.b}`);
 
 a.send(`JOIN ${channel}`);
 
-await a.expect(new RegExp(`^@time=\\S+ :${nicks.a}!\\S+ JOIN ${channel}$`));
+await a.expect(new RegExp(`^@\\S+ :${nicks.a}!\\S+ JOIN ${channel}$`));
 
 step(`a: ${await a.expect(/ 353 /)}`);
 

@@ -52,6 +52,16 @@ export function ClassicChat({ client, state, appearance }: ChatProps) {
           {" "}
           <Formatted text={topic} />
         </div>
+        {w.kind === WindowKind.Channel && (
+          <button
+            type="button"
+            className="cursor-pointer px-[1ch] text-term-bar-fg hover:text-term-white focus-visible:outline focus-visible:outline-term-bcyan"
+            aria-pressed={nicklist === Flag.On}
+            onClick={() => setNicklist(nicklist === Flag.On ? Flag.Off : Flag.On)}
+          >
+            [nicklist]
+          </button>
+        )}
       </header>
       <div className="flex min-h-0 flex-1">
         <div ref={log} role="log" aria-label={`Messages in ${name}`} className="min-w-0 flex-1 overflow-y-auto [overflow-anchor:none]">

@@ -63,6 +63,11 @@ describe("request timeout", () => {
     transport.input("NICK alice", "PING :still-here");
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
 
+    // presence: a timed-out claim is sent once more before the client hears anything.
+    expect(transport.take()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+
     expect(transport.take()).toEqual([":irc.test 263 * NICK :Please wait a while and try again.", ":irc.test PONG irc.test still-here"]);
 
     transport.end();

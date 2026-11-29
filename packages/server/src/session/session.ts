@@ -123,8 +123,7 @@ export class Session implements Context {
 
     if (!this.state.canRegister || user === null) return;
 
-    // Refresh the nick owner's record now that USER filled in the ident and realname.
-    await this.request("nick", { id: this.state.nextId("nick"), user, old: null });
+    // The welcome's `registered` request gives the nick owner the ident and realname USER filled in.
     this.state.step = "registered";
     log("registered", { sid: this.state.sid, nick: user.nick });
     await welcome(this);

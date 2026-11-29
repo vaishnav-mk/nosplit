@@ -7,6 +7,10 @@ import type { SessionState } from "./state.ts";
 const QUIT_TIMEOUT_MS = 2000;
 const RELINK_DELAY_MS = 1000;
 
+// Requests that are safe to send twice: a claim by the same session, the registered flag, a count. Registration rides
+// on them, and a relay that restarts mid-request (every deploy) must not leave the client stuck unregistered.
+const RETRIED: ReadonlySet<RequestKind> = new Set(["nick", "registered", "lusers"]);
+
 // Keeps the session's one link to its relay: opens it on first use, says hello, reattaches after a relay restart.
 export class Uplink {
   readonly #connect: Connector;
@@ -24,6 +28,18 @@ export class Uplink {
   }
 
   async request<K extends RequestKind>(kind: K, body: RequestOf<K>): Promise<ReplyOf<K>> {
+    try {
+      return await this.#send(kind, body);
+    } catch (error) {
+      if (!RETRIED.has(kind) || this.#state.step === "closing") throw error;
+
+      log("request_retry", { sid: this.#state.sid, kind, error: String(error) });
+
+      return this.#send(kind, body);
+    }
+  }
+
+  async #send<K extends RequestKind>(kind: K, body: RequestOf<K>): Promise<ReplyOf<K>> {
     this.#link ??= this.#open();
 
     const link = await this.#link;
@@ -37,10 +53,10 @@ export class Uplink {
     try {
       const link = await redial(() => this.#connect({ event: this.#onEvent, closed: () => this.#closed() }));
 
-      const { user, channels } = this.#state;
+      const { user, channels, registered, monitor } = this.#state;
 
       // The relay already knows the sid from the dial; hello only matters with a nick or channels to reattach.
-      if (user !== null || channels.size > 0) await link.request("hello", { sid, user, channels: [...channels.values()] });
+      if (this.#placed) await link.request("hello", { sid, user, channels: [...channels.values()], registered, monitor: [...monitor.values()] });
 
       return link;
     } catch (error) {
@@ -57,13 +73,18 @@ export class Uplink {
 
     log("link_closed", { sid: this.#state.sid, channels: this.#state.channels.size });
 
-    // Reattach right away when there are channels to keep; otherwise the next request reconnects.
-    if (this.#state.channels.size > 0) {
+    // Reattach right away when there is a nick or channels to keep: until then the relay doesn't have this session,
+    // and Directory's sweep would take it for a ghost. Otherwise the next request reconnects.
+    if (this.#placed) {
       setTimeout(() => {
         this.#link ??= this.#open();
         this.#link.catch(() => undefined);
       }, RELINK_DELAY_MS);
     }
+  }
+
+  get #placed(): boolean {
+    return this.#state.user !== null || this.#state.channels.size > 0;
   }
 
   // Tells the relay we're leaving, if we ever spoke to it, then drops the link.

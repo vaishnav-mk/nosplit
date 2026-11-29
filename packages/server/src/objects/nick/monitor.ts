@@ -1,4 +1,5 @@
 import { log } from "../../shared/log.ts";
+import { redial } from "../../shared/version.ts";
 import type { User } from "../../wire/events.ts";
 import type { MonitorEvent } from "../../wire/ircv3.ts";
 import type { Relay } from "../relay/relay.ts";
@@ -29,8 +30,8 @@ export class Watchers {
   }
 
   // Tells each watcher that `user` (session `sid`) came online or went offline. Watchers whose relay no
-  // longer has their session are dropped.
-  // shortcut: a session caught between relays (restart, reattach) loses its watch; re-watching on hello would fix it.
+  // longer has their session are dropped; a session caught mid-reattach watches again in its hello.
+  // A relay mid-restart gets two more tries; a repeated notice has the same event id, and sessions dedupe by it.
   async notify(user: User, sid: string, online: boolean): Promise<void> {
     const { storage, relays, nick } = this.#host;
     const byRelay = new Map<string, string[]>();
@@ -43,10 +44,7 @@ export class Watchers {
 
     await Promise.all(
       byRelay.entries().map(async ([relay, sids]) => {
-        const gone = await relays
-          .getByName(relay)
-          .notify(sids, event)
-          .catch((error: Error) => {
+        const gone = await redial(() => relays.getByName(relay).notify(sids, event)).catch((error: Error) => {
             log("monitor_notify_failed", { nick, relay, error: error.message });
 
             return [];

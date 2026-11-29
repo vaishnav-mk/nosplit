@@ -1,4 +1,5 @@
 import { log } from "../shared/log.ts";
+import { redial } from "../shared/version.ts";
 import type { ReplyOf, RequestKind, RequestOf } from "../wire/frames.ts";
 import type { Connector, EventFrame, Link } from "./link.ts";
 import type { SessionState } from "./state.ts";
@@ -17,6 +18,9 @@ export class Uplink {
     this.#connect = connect;
     this.#state = state;
     this.#onEvent = onEvent;
+    // Dial while the client is still negotiating CAP, so registration's first request finds the link open.
+    this.#link = this.#open();
+    this.#link.catch(() => undefined);
   }
 
   async request<K extends RequestKind>(kind: K, body: RequestOf<K>): Promise<ReplyOf<K>> {
@@ -31,9 +35,12 @@ export class Uplink {
     const { sid } = this.#state;
 
     try {
-      const link = await this.#connect({ event: this.#onEvent, closed: () => this.#closed() });
+      const link = await redial(() => this.#connect({ event: this.#onEvent, closed: () => this.#closed() }));
 
-      await link.request("hello", { sid, user: this.#state.user, channels: [...this.#state.channels.values()] });
+      const { user, channels } = this.#state;
+
+      // The relay already knows the sid from the dial; hello only matters with a nick or channels to reattach.
+      if (user !== null || channels.size > 0) await link.request("hello", { sid, user, channels: [...channels.values()] });
 
       return link;
     } catch (error) {

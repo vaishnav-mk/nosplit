@@ -2,6 +2,7 @@ import { message, RPL, type Message } from "@nosplit/protocol";
 
 import { prefixOf } from "../shared/limits.ts";
 import type { ChannelView, NetworkEvent } from "../wire/events.ts";
+import { msgidOf } from "./msgid.ts";
 import { RENDERERS, sourceOf, type ClientView, type Renderer } from "./renderers.ts";
 
 // The 353 trailing param budget, leaving room for ":server 353 nick = #channel :" in 512 bytes.
@@ -27,7 +28,8 @@ export function renderEvent(view: ClientView, event: NetworkEvent, received = fa
   if (view.caps.has("message-tags")) {
     if (event.kind === "message") for (const [key, value] of event.tags) tags.set(key, value);
 
-    tags.set("msgid", event.id);
+    // Message ids are random and CHATHISTORY looks them up; other ids name the session, so clients get a hash.
+    tags.set("msgid", event.kind === "message" ? event.id : msgidOf(event.id));
   }
 
   if (view.caps.has("server-time")) tags.set("time", new Date(event.at).toISOString());
@@ -49,7 +51,14 @@ export function prefixes(view: ClientView, modes: string): string {
   return [...shown].map(prefixOf).join("");
 }
 
+// +s and +p channels hide from non-members in LIST, NAMES and WHO.
+export function hidden(channel: ChannelView): boolean {
+  return /[sp]/.test(channel.modes ?? "");
+}
+
 export function namesReplies(view: ClientView, channel: ChannelView): Message[] {
+  // RFC 2812 3.2.5: "@" secret, "*" private, "=" public.
+  const symbol = channel.modes?.includes("s") === true ? "@" : channel.modes?.includes("p") === true ? "*" : "=";
   const replies: Message[] = [];
   let chunk: string[] = [];
   let bytes = channel.name.length + view.nick.length;
@@ -59,7 +68,7 @@ export function namesReplies(view: ClientView, channel: ChannelView): Message[] 
     const entry = `${prefixes(view, member.modes)}${name}`;
 
     if (chunk.length > 0 && bytes + entry.length + 1 > NAMES_BYTES) {
-      replies.push(message(RPL.NAMREPLY, [view.nick, "=", channel.name, chunk.join(" ")], view.server));
+      replies.push(message(RPL.NAMREPLY, [view.nick, symbol, channel.name, chunk.join(" ")], view.server));
       chunk = [];
       bytes = channel.name.length + view.nick.length;
     }
@@ -68,7 +77,7 @@ export function namesReplies(view: ClientView, channel: ChannelView): Message[] 
     bytes += entry.length + 1;
   }
 
-  if (chunk.length > 0) replies.push(message(RPL.NAMREPLY, [view.nick, "=", channel.name, chunk.join(" ")], view.server));
+  if (chunk.length > 0) replies.push(message(RPL.NAMREPLY, [view.nick, symbol, channel.name, chunk.join(" ")], view.server));
 
   replies.push(message(RPL.ENDOFNAMES, [view.nick, channel.name, "End of /NAMES list"], view.server));
 

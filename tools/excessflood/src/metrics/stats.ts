@@ -25,7 +25,7 @@ export interface Timed<K> {
   readonly h: HistogramWire;
 }
 
-// One unexpected close, for telling per-colo, per-swarm and per-isolate deaths apart (docs/notes/flood.md).
+// One unexpected close, for telling per-colo, per-swarm and per-isolate deaths apart.
 export interface Drop {
   readonly at: number;
   // How long the socket had been open.

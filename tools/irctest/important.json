@@ -3,7 +3,7 @@
   "includeMarkers": [
     { "marker": "RFC1459", "reason": "Original client protocol; every IRC client still depends on it." },
     { "marker": "RFC2812", "reason": "Client protocol update; numerics and edge cases clients rely on." },
-    { "marker": "modern", "reason": "modern.ircdocs.horse is nosplit's primary spec (AGENTS.md)." },
+    { "marker": "modern", "reason": "modern.ircdocs.horse is nosplit's primary spec." },
     { "marker": "message-tags", "reason": "IRCv3 cap nosplit implements (render.ts)." },
     { "marker": "server-time", "reason": "IRCv3 cap nosplit implements." },
     { "marker": "echo-message", "reason": "IRCv3 cap nosplit implements." },

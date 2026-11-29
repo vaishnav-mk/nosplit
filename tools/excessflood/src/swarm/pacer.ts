@@ -15,7 +15,7 @@ export interface BotConfig {
   readonly byChannel: boolean;
   // Rate multipliers over equal parts of the send window (plan.rateSteps).
   readonly steps: readonly number[];
-  // Client PING interval, 0 for none. An idle socket can be cut (docs/notes/flood.md, "1006 drops").
+  // Client PING interval, 0 for none. Idle sockets were cut with 1006 after 17-85 s in some colos.
   readonly keepaliveMs: number;
 }
 

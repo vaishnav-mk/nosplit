@@ -9,12 +9,12 @@
     {
       "command": "312",
       "action": "drop",
-      "reason": "nosplit sends RPL_WHOISSERVER in WHOIS and after each WHOWAS 314, as modern.ircdocs.horse and RFC 2812 list them; Ergo omits it (docs/notes/queries.md)."
+      "reason": "nosplit sends RPL_WHOISSERVER in WHOIS and after each WHOWAS 314, as modern.ircdocs.horse and RFC 2812 list them; Ergo omits it."
     },
     {
       "command": "338",
       "action": "drop",
-      "reason": "Ergo shows RPL_WHOISACTUALLY (the real IP) on a self-WHOIS; nosplit never reveals IPs, only cloaked hosts (docs/notes/fixups.md)."
+      "reason": "Ergo shows RPL_WHOISACTUALLY (the real IP) on a self-WHOIS; nosplit never reveals IPs, only cloaked hosts."
     },
     {
       "command": "671",

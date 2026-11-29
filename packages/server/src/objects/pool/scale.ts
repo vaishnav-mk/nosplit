@@ -3,7 +3,7 @@ import type { TopologyMemberInput } from "durability/experimental";
 import type { Region } from "../../shared/topology/regions.ts";
 import { MemberState, relayName, SEED_RELAYS } from "../../shared/topology/topology.ts";
 
-// Sessions per relay before new sessions go elsewhere. Where a relay saturates is in docs/notes/scale.md.
+// Sessions per relay before new sessions go elsewhere.
 export const TARGET_SESSIONS = 500;
 
 // Relays are added before the average reaches the target: a ramp outruns the report and KV delays.

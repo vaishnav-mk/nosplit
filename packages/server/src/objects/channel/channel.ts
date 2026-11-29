@@ -3,8 +3,10 @@ import { DurabilityAlarms } from "durability";
 
 import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
+import { restartIfOutdated, VERSION_HEADER } from "../../shared/version.ts";
 import type { ChannelView, Topic } from "../../wire/events.ts";
 import type { ChannelFrame, LinkFrame } from "../../wire/frames.ts";
+import { applyOrFail } from "./failed.ts";
 import { applyOp } from "./ops/index.ts";
 import type { OpContext } from "./ops/types.ts";
 import { SqlStore } from "./sql-store.ts";
@@ -21,6 +23,7 @@ export interface ChannelDebug {
 // The single writer for one channel. Relays link in over hibernatable WebSockets tagged with the relay name.
 export class Channel extends DurableObject<Env> {
   readonly #store: SqlStore;
+  #published: Promise<void> = Promise.resolve();
   readonly #alarms = new DurabilityAlarms({ context: this.ctx, handlers: { sweep: () => this.#sweep() } });
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -47,6 +50,8 @@ export class Channel extends DurableObject<Env> {
 
     if (request.headers.get("Upgrade") !== "websocket" || relay === "") return new Response("expected a relay link", { status: 426 });
 
+    restartIfOutdated(this.ctx, this.env.VERSION, request.headers.get(VERSION_HEADER), `channel:${this.#folded}`);
+
     const { 0: client, 1: server } = new WebSocketPair();
 
     this.ctx.acceptWebSocket(server, [relay]);
@@ -56,17 +61,18 @@ export class Channel extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  override webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): void {
+  override async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const frame: LinkFrame = JSON.parse(data instanceof ArrayBuffer ? decoder.decode(data) : data);
     const relay = this.ctx.getTags(ws)[0] ?? "";
-    const before = { users: this.#store.count(), topic: this.#store.setting("topic") };
-    const { items, reply } = applyOp(this.#context(), { sid: frame.sid, relay, op: frame.op });
+    const before = this.#listed();
+    const { items, reply } = applyOrFail(this.#context(), { sid: frame.sid, relay, op: frame.op });
 
     for (const item of items) this.#broadcast({ t: "event", item });
 
     ws.send(JSON.stringify({ t: "reply", id: frame.id, reply } satisfies ChannelFrame));
 
-    if (before.users !== this.#store.count() || before.topic !== this.#store.setting("topic")) this.#publish();
+    // Awaited after the reply, so the object can't hibernate with the update unsent.
+    if (before !== this.#listed()) await this.#publish();
   }
 
   override webSocketClose(ws: WebSocket, code: number): void {
@@ -89,7 +95,9 @@ export class Channel extends DurableObject<Env> {
     const raw = this.#store.setting("topic");
     const topic: Topic | null = raw === null ? null : JSON.parse(raw);
 
-    return { name: this.#store.setting("name") ?? this.#folded, seq: this.#store.seq(), topic, members: this.#store.members() };
+    const modes = this.#store.setting("modes") ?? "";
+
+    return { name: this.#store.setting("name") ?? this.#folded, seq: this.#store.seq(), topic, members: this.#store.members(), modes };
   }
 
   // Debug: restart this object, dropping every relay link, to exercise reattach.
@@ -130,20 +138,27 @@ export class Channel extends DurableObject<Env> {
 
     log("channel_sweep", { channel: this.#folded, detached: plan.detach.length, expired: plan.expire.length });
 
-    if (plan.expire.length > 0) this.#publish();
+    if (plan.expire.length > 0) await this.#publish();
 
     if (plan.next !== null) await this.#alarms.sweep(plan.next);
   }
 
-  #publish(): void {
-    const view = this.view();
-    const directory = this.env.DIRECTORY.getByName("directory");
+  // What LIST shows of this channel; a change republishes it to Directory.
+  #listed(): string {
+    return JSON.stringify([this.#store.count(), this.#store.setting("topic"), this.#store.setting("modes")]);
+  }
 
-    const update =
-      view.members.length === 0
-        ? directory.remove(view.name)
-        : directory.update({ name: view.name, users: view.members.length, topic: view.topic?.text ?? "" });
+  // One update at a time, each sending the state as it is then: concurrent RPCs can land out of order, and a JOIN's
+  // update arriving after the QUIT's remove left emptied channels in LIST.
+  #publish(): Promise<void> {
+    this.#published = this.#published.then(async () => {
+      const view = this.view();
+      const directory = this.env.DIRECTORY.getByName("directory");
 
-    this.ctx.waitUntil(update.catch((error) => log("directory_failed", { channel: this.#folded, error: String(error) })));
+      if (view.members.length === 0) await directory.remove(view.name);
+      else await directory.update({ name: view.name, users: view.members.length, topic: view.topic?.text ?? "", secret: /[sp]/.test(view.modes ?? "") });
+    }).catch((error: Error) => log("directory_failed", { channel: this.#folded, error: String(error) }));
+
+    return this.#published;
   }
 }

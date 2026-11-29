@@ -19,6 +19,8 @@ export interface ChannelStore {
   memberByNick(nick: string): StoredMember | null;
   members(): readonly StoredMember[];
   count(): number;
+  // Relays holding a member with a prefix mode: who sees an auditorium's presence events.
+  privilegedRelays(): ReadonlySet<string>;
   put(member: StoredMember): void;
   remove(sid: string): void;
   setting(key: string): string | null;

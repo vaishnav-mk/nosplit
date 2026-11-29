@@ -61,7 +61,8 @@ export const commands: readonly Command[] = [
         if (state.joined(name) !== undefined) continue;
 
         const key = keys[index] ?? "";
-        const reply = await ctx.request("op", { channel: name, op: { kind: "join", name, user, key: key === "" ? null : key } });
+        const names = !ctx.view.caps.has("draft/no-implicit-names");
+        const reply = await ctx.request("op", { channel: name, op: { kind: "join", name, user, key: key === "" ? null : key }, names });
 
         if (!reply.ok) {
           ctx.numeric(reply.numeric, ...reply.params);

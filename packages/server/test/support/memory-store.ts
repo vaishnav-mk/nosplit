@@ -25,6 +25,10 @@ export class MemoryStore implements ChannelStore {
     return this.#members.length;
   }
 
+  privilegedRelays(): ReadonlySet<string> {
+    return new Set(this.#members.values().filter((member) => member.modes !== "").map((member) => member.relay));
+  }
+
   put(member: StoredMember): void {
     const index = this.#members.findIndex((existing) => existing.sid === member.sid);
 

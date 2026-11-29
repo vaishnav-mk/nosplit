@@ -23,6 +23,11 @@ const MIGRATIONS: DurableMigrations = [
          CREATE INDEX history_at ON history (json_extract(event, '$.at'));`,
     down: "DROP INDEX history_msgid; DROP INDEX history_at;",
   },
+  {
+    name: "0003_privileged_members",
+    up: "CREATE INDEX members_privileged ON members (relay) WHERE modes != '';",
+    down: "DROP INDEX members_privileged;",
+  },
 ];
 
 type MemberRow = {
@@ -45,11 +50,14 @@ function toMember(row: MemberRow): StoredMember {
 export class SqlStore implements ChannelStore {
   readonly #sql: SqlStorage;
   #seq: number;
+  // Kept in memory: count(*) scans every member, and ops ask several times each (50k members: ms per message).
+  #count: number;
 
   constructor(storage: DurableObjectStorage) {
     migrate(storage, MIGRATIONS);
     this.#sql = storage.sql;
     this.#seq = this.#sql.exec<{ seq: number | null }>("SELECT max(seq) AS seq FROM history").one().seq ?? 0;
+    this.#count = this.#sql.exec<{ n: number }>("SELECT count(*) AS n FROM members").one().n;
   }
 
   member(sid: string): StoredMember | null {
@@ -69,10 +77,22 @@ export class SqlStore implements ChannelStore {
   }
 
   count(): number {
-    return this.#sql.exec<{ n: number }>("SELECT count(*) AS n FROM members").one().n;
+    return this.#count;
+  }
+
+  privilegedRelays(): ReadonlySet<string> {
+    const rows = this.#sql.exec<{ relay: string }>("SELECT DISTINCT relay FROM members WHERE modes != ''").toArray();
+
+    return new Set(rows.map((row) => row.relay));
+  }
+
+  #has(sid: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM members WHERE sid = ?", sid).next().done !== true;
   }
 
   put(member: StoredMember): void {
+    const fresh = !this.#has(member.sid);
+
     this.#sql.exec(
       `INSERT OR REPLACE INTO members (sid, relay, nick, user, modes, joined_at, detached_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       member.sid,
@@ -83,10 +103,15 @@ export class SqlStore implements ChannelStore {
       member.joinedAt,
       member.detachedAt,
     );
+
+    if (fresh) this.#count += 1;
   }
 
   remove(sid: string): void {
+    if (!this.#has(sid)) return;
+
     this.#sql.exec("DELETE FROM members WHERE sid = ?", sid);
+    this.#count -= 1;
   }
 
   setting(key: string): string | null {

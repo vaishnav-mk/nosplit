@@ -36,7 +36,11 @@ export default {
 
     if (bytes === null) return;
 
-    await serve(new TcpTransport(bytes, parsePeer(info.remoteAddress)), env, colo, regionOf(colo));
+    const transport = new TcpTransport(bytes, parsePeer(info.remoteAddress));
+
+    await serve(transport, env, colo, regionOf(colo));
+    // A close started by KILL or ping timeout (TLS close_notify, 2 s flush) must finish before the socket goes.
+    await transport.closed;
   },
 
   fetch(request, env, ctx) {

@@ -1,53 +1,13 @@
 // Runs in Node (not live): it needs node:tls for a real client, and only this tsconfig has Node types.
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
-import { duplexPair, type Duplex } from "node:stream";
 import { connect } from "node:tls";
 
 import { describe, expect, it } from "vitest";
 
 import { TcpTransport } from "../../src/transport/tcp.ts";
-import { sniff, type TlsConfig } from "../../src/transport/tls.ts";
+import { sniff } from "../../src/transport/tls.ts";
+import { CERT, rawPair, TLS } from "./raw.ts";
 
-const fixtures = new URL("../../../hunter2/", import.meta.url);
-const wasm = new WebAssembly.Module(readFileSync(new URL("wasm/hunter2.wasm", fixtures)));
-const certs = { p256: readFileSync(new URL("test/fixtures/test-only-p256.cert.pem", fixtures), "utf8") };
-const keys = { p256: readFileSync(new URL("test/fixtures/test-only-p256.key.pem", fixtures), "utf8") };
-
-interface RawPair {
-  readonly server: { readonly readable: ReadableStream<Uint8Array>; readonly writable: WritableStream<Uint8Array> };
-  readonly client: Duplex;
-}
-
-// hunter2's helper uses Duplex.toWeb, whose stream types don't line up with lib.dom's here.
-function rawPair(): RawPair {
-  const [client, end] = duplexPair();
-
-  let open = true;
-
-  const readable = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      end.on("data", (chunk: Buffer) => open && controller.enqueue(new Uint8Array(chunk)));
-      end.on("end", () => open && controller.close());
-      end.on("close", () => {
-        open = false;
-      });
-    },
-    cancel: () => {
-      open = false;
-      end.destroy();
-    },
-  });
-
-  const writable = new WritableStream<Uint8Array>({
-    write: (chunk) => void end.write(chunk),
-    close: () => void end.end(),
-  });
-
-  return { server: { readable, writable }, client };
-}
-
-const TLS: TlsConfig = { module: wasm, certificateChain: certs.p256, privateKey: keys.p256 };
 const PEER = { ip: "192.0.2.7", port: 6697 };
 
 async function firstLines(transport: TcpTransport, count: number): Promise<string[]> {
@@ -85,7 +45,7 @@ describe("sniff", () => {
 
   it("terminates TLS and marks the transport secure", async () => {
     const raw = rawPair();
-    const client = connect({ socket: raw.client, servername: "irc.test", ca: certs.p256 });
+    const client = connect({ socket: raw.client, servername: "irc.test", ca: CERT });
 
     client.on("error", () => undefined);
 
@@ -134,7 +94,7 @@ describe("sniff", () => {
   it("hangs up when the handshake fails", async () => {
     const raw = rawPair();
     // Only AES-CBC suites: hunter2 offers none of them.
-    const client = connect({ socket: raw.client, servername: "irc.test", ca: certs.p256, ciphers: "ECDHE-ECDSA-AES128-SHA", maxVersion: "TLSv1.2" });
+    const client = connect({ socket: raw.client, servername: "irc.test", ca: CERT, ciphers: "ECDHE-ECDSA-AES128-SHA", maxVersion: "TLSv1.2" });
 
     client.on("error", () => undefined);
 

@@ -1,6 +1,10 @@
 import { acceptTls, looksLikeTls, type TlsStream } from "@nosplit/hunter2";
+import { within } from "../shared/within.ts";
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+// A client that stopped reading holds close_notify (and the writer's close) forever; the socket closes anyway.
+const CLOSE_NOTIFY_TIMEOUT_MS = 1000;
 
 // A client that connects and says nothing never reaches the session's keepalive, so the sniff needs its own limit.
 const FIRST_BYTES_TIMEOUT_MS = 60_000;
@@ -20,13 +24,6 @@ export interface TlsConfig {
   readonly module: WebAssembly.Module;
   readonly certificateChain: string;
   readonly privateKey: string;
-}
-
-function within<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
-  const timeout = Promise.withResolvers<T>();
-  const timer = setTimeout(() => timeout.resolve(late), ms);
-
-  return Promise.race([work, timeout.promise]).finally(() => clearTimeout(timer));
 }
 
 // Peeks the first chunk: a ClientHello goes through hunter2 when TLS is configured, anything else is plain IRC.
@@ -91,19 +88,17 @@ export async function sniff(socket: RawSocket, tls: TlsConfig | null): Promise<B
     false,
   );
 
-  if (!handshook) {
-    await connection.close().catch(() => undefined);
+  // The alert or close_notify first, then the TCP close, which happens even if that never flushes.
+  const close = async (): Promise<void> => {
+    await within(connection.close().catch(() => undefined), CLOSE_NOTIFY_TIMEOUT_MS, undefined);
+    await socket.close().catch(() => undefined);
+  };
 
-    return hangUp();
+  if (!handshook) {
+    await close();
+
+    return null;
   }
 
-  return {
-    readable: connection.readable,
-    writable: connection.writable,
-    close: async () => {
-      await connection.close().catch(() => undefined);
-      await socket.close().catch(() => undefined);
-    },
-    secure: true,
-  };
+  return { readable: connection.readable, writable: connection.writable, close, secure: true };
 }

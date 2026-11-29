@@ -1,4 +1,5 @@
 import { encodeLine, Framer, SENDQ_BYTES } from "./lines.ts";
+import { within } from "../shared/within.ts";
 import type { ByteSocket } from "./tls.ts";
 import type { Peer, Transport } from "./types.ts";
 
@@ -55,9 +56,14 @@ export class TcpTransport implements Transport {
       }
     } catch {
       this.closeReason ??= "Connection reset by peer";
+    } finally {
+      // Workers drops a connect() socket as soon as the handler returns, and it returns with the session.
+      // Hold the session until the close has put out ERROR, close_notify and FIN.
+      if (this.#closing) await this.closed;
     }
 
     this.close("Connection closed");
+    await this.closed;
   }
 
   send(line: string): void {
@@ -87,15 +93,12 @@ export class TcpTransport implements Transport {
     this.#closing = true;
     this.closeReason ??= reason;
 
-    // Flush what is queued (the ERROR line) unless the queue is what we are closing over.
-    const flushed =
-      this.#queued > SENDQ_BYTES
-        ? Promise.resolve()
-        : Promise.race([this.#writer.close(), new Promise((resolve) => setTimeout(resolve, FLUSH_TIMEOUT_MS))]);
+    // Flush what is queued (the ERROR line) unless the queue is what we are closing over. Over TLS this also sends close_notify.
+    const flushed = this.#queued > SENDQ_BYTES ? Promise.resolve() : within(this.#writer.close().catch(() => undefined), FLUSH_TIMEOUT_MS, undefined);
 
     flushed
+      .then(() => this.#socket.close())
       .catch(() => undefined)
-      .finally(() => this.#socket.close().catch(() => undefined))
       .finally(this.#resolveClosed);
   }
 }

@@ -1,22 +1,22 @@
 import { fold } from "@nosplit/protocol";
 import { DurableObject } from "cloudflare:workers";
 
-import { closeQuietly } from "../../shared/close.ts";
 import { log } from "../../shared/log.ts";
-import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/version.ts";
+import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
+import { restartIfOutdated, VERSION_HEADER, versionTag } from "../../shared/net/version.ts";
 import type { NetworkEvent } from "../../wire/events.ts";
-import { BATCH_HEADER, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
+import { BATCH_HEADER, FrameType, type RelayFrame, type RequestKind, type SessionFrame } from "../../wire/frames.ts";
 import type { SessionProfile } from "../../wire/queries.ts";
 import type { Channel } from "../channel/channel.ts";
 import type { Directory } from "../directory/directory.ts";
 import type { Nick } from "../nick/nick.ts";
-import { NetworkReads } from "./cached.ts";
+import { ChannelLinks } from "./channels/links.ts";
 import { relayDebug, type RelayDebug } from "./debug.ts";
-import { HANDLERS, quitSession, type Attachment, type Handler, type RelayCore } from "./handlers.ts";
-import { ChannelLinks } from "./links.ts";
-import { LoadReports } from "./load.ts";
-import { profileOf } from "./queries.ts";
-import { Routes, stillHolds } from "./routes.ts";
+import { HANDLERS, quitSession, type Attachment, type Handler, type RelayCore } from "./handlers/handlers.ts";
+import { profileOf } from "./handlers/queries.ts";
+import { NetworkReads } from "./sessions/cached.ts";
+import { LoadReports } from "./sessions/load.ts";
+import { Routes, stillHolds } from "./sessions/routes.ts";
 
 // Requests slower than this are logged with their kind, to find round trips worth cutting.
 const SLOW_REQUEST_MS = 500;
@@ -79,10 +79,10 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
       if (ms >= SLOW_REQUEST_MS) log("request_slow", { sid: attachment.sid, relay: this.name, kind: frame.kind, ms });
 
-      ws.send(JSON.stringify({ t: "reply", id: frame.id, body } satisfies RelayFrame));
+      ws.send(JSON.stringify({ t: FrameType.Reply, id: frame.id, body } satisfies RelayFrame));
     } catch (error) {
       log("request_failed", { sid: attachment.sid, relay: this.name, kind: frame.kind, error: String(error) });
-      ws.send(JSON.stringify({ t: "fail", id: frame.id, error: String(error) } satisfies RelayFrame));
+      ws.send(JSON.stringify({ t: FrameType.Fail, id: frame.id, error: String(error) } satisfies RelayFrame));
     }
   }
 
@@ -97,7 +97,7 @@ export class Relay extends DurableObject<Env> implements RelayCore {
 
   override async webSocketError(ws: WebSocket, error: Error): Promise<void> {
     log("session_socket_error", { relay: this.name, error: String(error) });
-    await this.webSocketClose(ws, 1011);
+    await this.webSocketClose(ws, CloseCode.InternalError);
   }
 
   attachment(sid: string): Attachment | null {
@@ -152,14 +152,14 @@ export class Relay extends DurableObject<Env> implements RelayCore {
   deliverTo(sid: string, event: NetworkEvent, nick?: string): boolean {
     if (!stillHolds(this.attachment(sid)?.nick, nick)) return false;
 
-    this.deliver([sid], { t: "event", channel: null, seq: 0, event });
+    this.deliver([sid], { t: FrameType.Event, channel: null, seq: 0, event });
 
     return true;
   }
 
   // RPC from other relays: WALLOPS for every local session; sessions without +w drop it.
   broadcast(event: NetworkEvent): void {
-    const data = JSON.stringify({ t: "event", channel: null, seq: 0, event } satisfies RelayFrame);
+    const data = JSON.stringify({ t: FrameType.Event, channel: null, seq: 0, event } satisfies RelayFrame);
 
     for (const ws of this.ctx.getWebSockets()) ws.send(data);
   }

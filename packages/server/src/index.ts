@@ -2,7 +2,7 @@ import hunter2 from "@nosplit/hunter2/wasm/hunter2.wasm";
 
 import { api, sameToken } from "./api.ts";
 import { serve } from "./serve.ts";
-import { isolateColo, parseRegion, regionOf } from "./shared/regions.ts";
+import { isolateColo, parseRegion, regionOf } from "./shared/topology/regions.ts";
 import { parsePeer, TcpTransport } from "./transport/tcp.ts";
 import { sniff, type TlsConfig } from "./transport/tls.ts";
 import { pickSubprotocol, WsTransport } from "./transport/ws.ts";

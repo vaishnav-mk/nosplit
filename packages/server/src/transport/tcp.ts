@@ -1,7 +1,7 @@
+import { within } from "../shared/net/within.ts";
 import { encodeLine, Framer, SENDQ_BYTES } from "./lines.ts";
-import { within } from "../shared/within.ts";
 import type { ByteSocket } from "./tls.ts";
-import type { Peer, Transport } from "./types.ts";
+import { TransportKind, type Peer, type Transport } from "./types.ts";
 
 const FLUSH_TIMEOUT_MS = 2000;
 
@@ -13,7 +13,7 @@ export function parsePeer(address: string | undefined): Peer {
 }
 
 export class TcpTransport implements Transport {
-  readonly kind = "tcp";
+  readonly kind = TransportKind.Tcp;
   readonly secure: boolean;
   readonly closed: Promise<void>;
   closeReason: string | null = null;

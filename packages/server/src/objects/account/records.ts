@@ -1,4 +1,4 @@
-import type { AccountOutcome } from "../../wire/accounts.ts";
+import { AccountFailure, type AccountOutcome } from "../../wire/accounts.ts";
 import { checkPassword, hashPassword } from "./password.ts";
 
 // What one Account object stores, under its folded name. The password is only ever stored hashed.
@@ -26,15 +26,15 @@ const FAILURES = "failures";
 // Failed logins per account before it refuses every attempt until the window ends.
 export const FAILURE_LIMIT = 5;
 export const FAILURE_WINDOW_MS = 60_000;
-const FAILED: AccountOutcome = { ok: false, reason: "failed" };
+const FAILED: AccountOutcome = { ok: false, reason: AccountFailure.Failed };
 
 export async function registerAccount(storage: AccountStorage, name: string, password: string, now: number): Promise<AccountOutcome> {
-  if (storage.get<AccountRecord>(RECORD) !== undefined) return { ok: false, reason: "exists" };
+  if (storage.get<AccountRecord>(RECORD) !== undefined) return { ok: false, reason: AccountFailure.Exists };
 
   const hash = await hashPassword(password);
 
   // Another registration may have finished while this one hashed.
-  if (storage.get<AccountRecord>(RECORD) !== undefined) return { ok: false, reason: "exists" };
+  if (storage.get<AccountRecord>(RECORD) !== undefined) return { ok: false, reason: AccountFailure.Exists };
 
   storage.put(RECORD, { name, hash, created: now } satisfies AccountRecord);
 

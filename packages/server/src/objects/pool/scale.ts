@@ -1,7 +1,7 @@
 import type { TopologyMemberInput } from "durability/experimental";
 
-import type { Region } from "../../shared/regions.ts";
-import { relayName, SEED_RELAYS } from "../../shared/topology.ts";
+import type { Region } from "../../shared/topology/regions.ts";
+import { relayName, SEED_RELAYS } from "../../shared/topology/topology.ts";
 
 // Sessions per relay before new sessions go elsewhere. Where a relay saturates is in docs/notes/scale.md.
 export const TARGET_SESSIONS = 500;

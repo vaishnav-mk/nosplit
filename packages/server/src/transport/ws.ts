@@ -1,6 +1,6 @@
-import { closeQuietly } from "../shared/close.ts";
+import { CloseCode, closeQuietly } from "../shared/net/close.ts";
 import { binaryFrameLines, byteLength, frameLines, Inbox, READQ_BYTES, SENDQ_BYTES } from "./lines.ts";
-import type { Peer, Transport } from "./types.ts";
+import { TransportKind, type Peer, type Transport } from "./types.ts";
 
 // https://ircv3.net/specs/extensions/websocket
 export const BINARY = "binary.ircv3.net";
@@ -23,7 +23,7 @@ export function pickSubprotocol(header: string | null): string | null {
 export type ClientSocket = Pick<WebSocket, "accept" | "send" | "close" | "addEventListener" | "binaryType" | "bufferedAmount">;
 
 export class WsTransport implements Transport {
-  readonly kind = "ws";
+  readonly kind = TransportKind.Ws;
   readonly secure: boolean;
   readonly closed: Promise<void>;
   closeReason: string | null = null;
@@ -84,7 +84,7 @@ export class WsTransport implements Transport {
   close(reason = "Closing"): void {
     if (this.#closing) return;
 
-    closeQuietly(this.#ws, 1000, reason.slice(0, MAX_CLOSE_REASON));
+    closeQuietly(this.#ws, CloseCode.Normal, reason.slice(0, MAX_CLOSE_REASON));
     this.#finish(reason);
   }
 

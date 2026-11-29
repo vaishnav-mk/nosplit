@@ -1,6 +1,7 @@
 import { fold } from "@nosplit/protocol";
 import type { DurableMigrations } from "durability";
 
+import { UserMode } from "../../shared/irc/limits.ts";
 import type { NickOwner } from "../../wire/frames.ts";
 import type { Lusers, UserCounts } from "../../wire/queries.ts";
 import { matchesWho } from "./match.ts";
@@ -39,8 +40,8 @@ export function putUser(sql: SqlStorage, owner: NickOwner): void {
     owner.sid,
     JSON.stringify(owner),
     owner.registered === true ? 1 : 0,
-    modes.includes("i") ? 1 : 0,
-    modes.includes("o") ? 1 : 0,
+    modes.includes(UserMode.Invisible) ? 1 : 0,
+    modes.includes(UserMode.Oper) ? 1 : 0,
   );
 }
 

@@ -1,9 +1,9 @@
 import { completeMask, ERR, type ModeChange } from "@nosplit/protocol";
 
-import { CHANNEL_MODES, KEYLEN, MAXLIST, PREFIX_MODES } from "../../../shared/limits.ts";
+import { CHANNEL_MODES, ChannelMode, KEYLEN, MAXLIST, MemberMode, PREFIX_MODES } from "../../../shared/irc/limits.ts";
 import type { Member } from "../../../wire/events.ts";
 import type { OpNumeric } from "../../../wire/modes.ts";
-import type { ChannelStore, StoredMember } from "../store.ts";
+import { Setting, type ChannelStore, type StoredMember } from "../store/store.ts";
 import { findMask, readList, writeList } from "./lists.ts";
 import { listReplies } from "./query.ts";
 
@@ -58,11 +58,11 @@ function prefix(step: Step, { add, mode, arg }: ModeChange): Result {
 }
 
 function flag({ input }: Step, { add, mode }: ModeChange): Result {
-  const flags = input.store.setting("modes") ?? "";
+  const flags = input.store.setting(Setting.Modes) ?? "";
 
   if (flags.includes(mode) === add) return null;
 
-  input.store.set("modes", add ? [...flags, mode].sort().join("") : flags.replace(mode, ""));
+  input.store.set(Setting.Modes, add ? [...flags, mode].sort().join("") : flags.replace(mode, ""));
 
   return { add, mode, arg: null };
 }
@@ -70,7 +70,7 @@ function flag({ input }: Step, { add, mode }: ModeChange): Result {
 function key({ input }: Step, { add, mode, arg }: ModeChange): Result {
   // Like Ergo, -k and -l always apply and show, set or not.
   if (!add) {
-    input.store.set("key", null);
+    input.store.set(Setting.Key, null);
 
     return { add, mode, arg: "*" };
   }
@@ -79,14 +79,14 @@ function key({ input }: Step, { add, mode, arg }: ModeChange): Result {
 
   if (!validKey(value)) return invalid(input, mode, "*", "Invalid key");
 
-  input.store.set("key", value);
+  input.store.set(Setting.Key, value);
 
   return { add, mode, arg: value };
 }
 
 function limit({ input }: Step, { add, mode, arg }: ModeChange): Result {
   if (!add) {
-    input.store.set("limit", null);
+    input.store.set(Setting.Limit, null);
 
     return { add, mode, arg: null };
   }
@@ -96,7 +96,7 @@ function limit({ input }: Step, { add, mode, arg }: ModeChange): Result {
 
   if (parsed <= 0) return invalid(input, mode, value, "Invalid limit");
 
-  input.store.set("limit", String(parsed));
+  input.store.set(Setting.Limit, String(parsed));
 
   return { add, mode, arg: String(parsed) };
 }
@@ -134,9 +134,9 @@ function stepFor(mode: string): (step: Step, change: ModeChange) => Result {
 
   if (CHANNEL_MODES.lists.includes(mode)) return list;
 
-  if (mode === "k") return key;
+  if (mode === ChannelMode.Key) return key;
 
-  if (mode === "l") return limit;
+  if (mode === ChannelMode.Limit) return limit;
 
   return flag;
 }
@@ -147,13 +147,13 @@ export function applyModes(input: ModeInput): ModeOutcome {
   const applied: ModeChange[] = [];
   const numerics: OpNumeric[] = [];
   const members = new Map<string, Member>();
-  const op = sender !== null && sender.modes.includes("o");
+  const op = sender !== null && sender.modes.includes(MemberMode.Op);
   let denied = false;
 
   for (const change of input.changes) {
 
     if (CHANNEL_MODES.lists.includes(change.mode) && change.arg === null) {
-      if (op || change.mode === "b") numerics.push(...listReplies(store, channel, change.mode));
+      if (op || change.mode === ChannelMode.Ban) numerics.push(...listReplies(store, channel, change.mode));
       else denied = true;
 
       continue;

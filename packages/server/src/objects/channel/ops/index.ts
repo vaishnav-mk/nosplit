@@ -1,19 +1,19 @@
 import type { Sequenced } from "../../../wire/events.ts";
 import type { ChannelOp, OpReply, OpRequest } from "../../../wire/ops.ts";
-import { account } from "./account.ts";
-import { attach } from "./attach.ts";
-import { away } from "./away.ts";
-import { history } from "./history.ts";
-import { invite } from "./invite.ts";
-import { join } from "./join.ts";
-import { kick } from "./kick.ts";
-import { message } from "./message.ts";
-import { mode } from "./mode.ts";
-import { nick } from "./nick.ts";
-import { part } from "./part.ts";
-import { quit } from "./quit.ts";
-import { setname } from "./setname.ts";
-import { topic } from "./topic.ts";
+import { history } from "./content/history.ts";
+import { message } from "./content/message.ts";
+import { mode } from "./content/mode.ts";
+import { topic } from "./content/topic.ts";
+import { account } from "./identity/account.ts";
+import { away } from "./identity/away.ts";
+import { nick } from "./identity/nick.ts";
+import { setname } from "./identity/setname.ts";
+import { attach } from "./members/attach.ts";
+import { invite } from "./members/invite.ts";
+import { join } from "./members/join.ts";
+import { kick } from "./members/kick.ts";
+import { part } from "./members/part.ts";
+import { quit } from "./members/quit.ts";
 import type { OpContext, OpHandler, OpHandlers } from "./types.ts";
 
 // One file per op. Add the op to ChannelOp in wire/ops.ts and its handler here.

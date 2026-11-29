@@ -1,5 +1,5 @@
 import { acceptTls, looksLikeTls, type TlsStream } from "@nosplit/hunter2";
-import { within } from "../shared/within.ts";
+import { within } from "../shared/net/within.ts";
 
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 

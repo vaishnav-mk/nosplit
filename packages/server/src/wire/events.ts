@@ -2,6 +2,31 @@
 import type { MonitorEvent, SetnameEvent } from "./ircv3.ts";
 import type { InviteEvent, KickEvent, ModeEvent } from "./modes.ts";
 
+// Wire values: objects on old and new code exchange these during a deploy, so a value never changes.
+export const EventKind = {
+  Join: "join",
+  Part: "part",
+  Message: "message",
+  Topic: "topic",
+  Nick: "nick",
+  Quit: "quit",
+  Away: "away",
+  Account: "account",
+  Kill: "kill",
+  Wallops: "wallops",
+  Mode: "mode",
+  Kick: "kick",
+  Invite: "invite",
+  Setname: "setname",
+  Monitor: "monitor",
+} as const;
+
+export type EventKind = (typeof EventKind)[keyof typeof EventKind];
+
+export const ChatCommand = { Privmsg: "PRIVMSG", Notice: "NOTICE", Tagmsg: "TAGMSG" } as const;
+
+export type ChatCommand = (typeof ChatCommand)[keyof typeof ChatCommand];
+
 export interface User {
   readonly nick: string;
   readonly user: string;
@@ -28,7 +53,7 @@ export interface EventBase {
 }
 
 export interface JoinEvent extends EventBase {
-  readonly kind: "join";
+  readonly kind: typeof EventKind.Join;
   readonly channel: string;
   // For relay replicas: the joiner's starting membership modes ("o" for the first joiner) and relay.
   readonly modes: string;
@@ -36,14 +61,14 @@ export interface JoinEvent extends EventBase {
 }
 
 export interface PartEvent extends EventBase {
-  readonly kind: "part";
+  readonly kind: typeof EventKind.Part;
   readonly channel: string;
   readonly reason: string | null;
 }
 
 export interface ChatEvent extends EventBase {
-  readonly kind: "message";
-  readonly command: "PRIVMSG" | "NOTICE" | "TAGMSG";
+  readonly kind: typeof EventKind.Message;
+  readonly command: ChatCommand;
   // A channel name or the recipient's nick as the sender typed it.
   readonly target: string;
   readonly text: string;
@@ -54,46 +79,44 @@ export interface ChatEvent extends EventBase {
 }
 
 export interface TopicEvent extends EventBase {
-  readonly kind: "topic";
+  readonly kind: typeof EventKind.Topic;
   readonly channel: string;
   readonly topic: string;
 }
 
 export interface NickEvent extends EventBase {
-  readonly kind: "nick";
+  readonly kind: typeof EventKind.Nick;
   readonly nick: string;
 }
 
 export interface QuitEvent extends EventBase {
-  readonly kind: "quit";
+  readonly kind: typeof EventKind.Quit;
   readonly reason: string;
 }
 
 // `from` carries the new away state: from.away is the message, absent when back.
 export interface AwayEvent extends EventBase {
-  readonly kind: "away";
+  readonly kind: typeof EventKind.Away;
 }
 
 // account-notify: `from` carries the new account (null after logout). Id "account:<sid>:<n>", shared by every channel.
 export interface AccountEvent extends EventBase {
-  readonly kind: "account";
+  readonly kind: typeof EventKind.Account;
 }
 
 // Delivered only to the killed session, which then quits. `from` is the operator.
 export interface KillEvent extends EventBase {
-  readonly kind: "kill";
+  readonly kind: typeof EventKind.Kill;
   readonly reason: string;
 }
 
 // Broadcast to every relay; sessions without user mode +w drop it.
 export interface WallopsEvent extends EventBase {
-  readonly kind: "wallops";
+  readonly kind: typeof EventKind.Wallops;
   readonly text: string;
 }
 
 export type NetworkEvent = JoinEvent | PartEvent | ChatEvent | TopicEvent | NickEvent | QuitEvent | AwayEvent | AccountEvent | KillEvent | WallopsEvent | ModeEvent | KickEvent | InviteEvent | SetnameEvent | MonitorEvent;
-
-export type EventKind = NetworkEvent["kind"];
 
 export interface Topic {
   readonly text: string;

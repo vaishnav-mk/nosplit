@@ -1,9 +1,9 @@
 import { Inbox } from "./lines.ts";
-import type { Peer, Transport } from "./types.ts";
+import { TransportKind, type Peer, type Transport } from "./types.ts";
 
 // For unit tests: feed lines with input(), read what the server sent with take().
 export class MemoryTransport implements Transport {
-  readonly kind = "ws";
+  readonly kind = TransportKind.Ws;
   readonly peer: Peer = { ip: "192.0.2.1", port: 4242 };
   // Tests set this to stand in for a TLS or wss client.
   secure = false;

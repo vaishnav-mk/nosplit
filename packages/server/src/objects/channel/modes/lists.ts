@@ -1,7 +1,8 @@
 import { fold, formatSource, matchMask } from "@nosplit/protocol";
 
+import { ChannelMode } from "../../../shared/irc/limits.ts";
 import type { User } from "../../../wire/events.ts";
-import type { ChannelStore } from "../store.ts";
+import { Setting, type ChannelStore } from "../store/store.ts";
 
 // The b, e and I lists live in settings as JSON, so they go when the channel empties, like other modes.
 export interface MaskEntry {
@@ -33,16 +34,16 @@ export function listed(store: ChannelStore, mode: string, user: User): boolean {
 
 // Banned and not excepted (+e).
 export function banned(store: ChannelStore, user: User): boolean {
-  return listed(store, "b", user) && !listed(store, "e", user);
+  return listed(store, ChannelMode.Ban, user) && !listed(store, ChannelMode.Except, user);
 }
 
 // Invites are sids, consumed by the next join; they bypass +i, +l and bans but not +k.
 export function invites(store: ChannelStore): readonly string[] {
-  const raw = store.setting("invites");
+  const raw = store.setting(Setting.Invites);
 
   return raw === null ? [] : JSON.parse(raw);
 }
 
 export function setInvites(store: ChannelStore, sids: readonly string[]): void {
-  store.set("invites", sids.length === 0 ? null : JSON.stringify(sids));
+  store.set(Setting.Invites, sids.length === 0 ? null : JSON.stringify(sids));
 }

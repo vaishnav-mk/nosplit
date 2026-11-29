@@ -1,8 +1,8 @@
-import { isolateColo } from "../../shared/regions.ts";
-import { versionTag } from "../../shared/version.ts";
+import { versionTag } from "../../shared/net/version.ts";
+import { isolateColo } from "../../shared/topology/regions.ts";
 import type { ChannelView } from "../../wire/events.ts";
-import type { Attachment } from "./handlers.ts";
-import type { ChannelLinks } from "./links.ts";
+import type { ChannelLinks } from "./channels/links.ts";
+import type { Attachment } from "./handlers/handlers.ts";
 
 export interface RelayDebug {
   readonly name: string;

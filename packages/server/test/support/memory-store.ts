@@ -1,6 +1,6 @@
 import { fold } from "@nosplit/protocol";
 
-import type { ChannelStore, HistoryRange, StoredMember } from "../../src/objects/channel/store.ts";
+import type { ChannelStore, HistoryRange, StoredMember } from "../../src/objects/channel/store/store.ts";
 import type { NetworkEvent, Sequenced } from "../../src/wire/events.ts";
 
 // ChannelStore for unit tests: same contract as SqlStore, in memory.

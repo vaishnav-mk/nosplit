@@ -6,8 +6,13 @@ export interface Credentials {
   readonly password: string;
 }
 
-// The account's display name on success. "exists" answers a register, "failed" a login, nothing more specific.
-export type AccountOutcome = { readonly ok: true; readonly account: string } | { readonly ok: false; readonly reason: "exists" | "failed" };
+// "exists" answers a register, "failed" a login, nothing more specific.
+export const AccountFailure = { Exists: "exists", Failed: "failed" } as const;
+
+export type AccountFailure = (typeof AccountFailure)[keyof typeof AccountFailure];
+
+// The account's display name on success.
+export type AccountOutcome = { readonly ok: true; readonly account: string } | { readonly ok: false; readonly reason: AccountFailure };
 
 // The session's account or user modes changed: refresh the nick owner and every joined channel's member record.
 export interface AccountChange {

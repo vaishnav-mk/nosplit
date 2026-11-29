@@ -1,10 +1,10 @@
 import { fold } from "@nosplit/protocol";
 
 import { applyOp } from "../../src/objects/channel/ops/index.ts";
-import { Replica } from "../../src/objects/relay/replica.ts";
-import type { ServerInfo } from "../../src/session/context.ts";
-import type { Link, LinkEvents } from "../../src/session/link.ts";
-import { Session } from "../../src/session/session.ts";
+import { Replica } from "../../src/objects/relay/channels/replica.ts";
+import type { ServerInfo } from "../../src/session/core/context.ts";
+import type { Link, LinkEvents } from "../../src/session/uplink/link.ts";
+import { Session } from "../../src/session/core/session.ts";
 import { MemoryTransport } from "../../src/transport/memory.ts";
 import type { ChannelOp, OpReply } from "../../src/wire/ops.ts";
 import type { ReplyOf, RequestKind, RequestOf } from "../../src/wire/frames.ts";

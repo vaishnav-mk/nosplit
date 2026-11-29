@@ -1,9 +1,9 @@
 import { DurabilityTopology, type TopologyClient, type TopologyMember } from "durability/experimental";
 
-import { SocketLink, type Connector } from "./session/link.ts";
-import type { Region } from "./shared/regions.ts";
-import { VERSION_HEADER, versionTag } from "./shared/version.ts";
-import { pickRelay, regionOfGroup, relayGroup, relayMembers, relayName, SEED_RELAYS, topologyKey } from "./shared/topology.ts";
+import { SocketLink, type Connector } from "./session/uplink/link.ts";
+import { VERSION_HEADER, versionTag } from "./shared/net/version.ts";
+import type { Region } from "./shared/topology/regions.ts";
+import { pickRelay, regionOfGroup, relayGroup, relayMembers, relayName, SEED_RELAYS, topologyKey } from "./shared/topology/topology.ts";
 
 let client: TopologyClient | null = null;
 

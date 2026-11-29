@@ -1,19 +1,21 @@
 import { DurableObject } from "cloudflare:workers";
 import { DurabilityAlarms } from "durability";
 
-import { closeQuietly } from "../../shared/close.ts";
-import { Latest } from "../../shared/latest.ts";
 import { log } from "../../shared/log.ts";
-import { redial, restartIfOutdated, VERSION_HEADER } from "../../shared/version.ts";
+import { CloseCode, closeQuietly } from "../../shared/net/close.ts";
+import { Latest } from "../../shared/net/latest.ts";
+import { redial, restartIfOutdated, VERSION_HEADER } from "../../shared/net/version.ts";
 import type { ChannelView, Topic } from "../../wire/events.ts";
-import { BATCH_HEADER, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
-import { applyOrFail } from "./failed.ts";
-import { Fanout } from "./fanout.ts";
-import { Outbox } from "./outbox.ts";
+import { BATCH_HEADER, FrameType, type ChannelFrame, type LinkFrame } from "../../wire/frames.ts";
+import { OpKind } from "../../wire/ops.ts";
+import { Fanout } from "./delivery/fanout.ts";
+import { Outbox } from "./delivery/outbox.ts";
+import { planSweep } from "./delivery/sweep.ts";
+import { applyOrFail } from "./ops/failed.ts";
 import { applyOp } from "./ops/index.ts";
 import type { OpContext } from "./ops/types.ts";
-import { SqlStore } from "./sql-store.ts";
-import { planSweep } from "./sweep.ts";
+import { SqlStore } from "./store/sql-store.ts";
+import { Setting } from "./store/store.ts";
 
 const decoder = new TextDecoder();
 
@@ -68,7 +70,7 @@ export class Channel extends DurableObject<Env> {
     // Queued frames predate the snapshot below; the new link must not get them after it.
     this.#outbox.flush(Date.now());
     this.ctx.acceptWebSocket(server, request.headers.get(BATCH_HEADER) === "1" ? [relay, BATCH_HEADER] : [relay]);
-    server.send(JSON.stringify({ t: "snapshot", view: this.#fanout.snapshot(relay) } satisfies ChannelFrame));
+    server.send(JSON.stringify({ t: FrameType.Snapshot, view: this.#fanout.snapshot(relay) } satisfies ChannelFrame));
     log("channel_link", { channel: this.#folded, relay });
 
     return new Response(null, { status: 101, webSocket: client });
@@ -79,12 +81,12 @@ export class Channel extends DurableObject<Env> {
     const relay = this.ctx.getTags(ws)[0] ?? "";
     const before = this.#listed();
     const subject = this.#store.member(frame.sid);
-    const modes = this.#store.setting("modes") ?? "";
+    const modes = this.#store.setting(Setting.Modes) ?? "";
     const { items, reply } = applyOrFail(this.#context(), { sid: frame.sid, relay, op: frame.op });
 
     this.#fanout.publish(items, subject, modes);
 
-    this.#outbox.push(new Set([relay]), JSON.stringify({ t: "reply", id: frame.id, reply } satisfies ChannelFrame));
+    this.#outbox.push(new Set([relay]), JSON.stringify({ t: FrameType.Reply, id: frame.id, reply } satisfies ChannelFrame));
     this.#outbox.settle(Date.now());
 
     // Awaited after the reply, so the object can't hibernate with the update unsent.
@@ -99,7 +101,7 @@ export class Channel extends DurableObject<Env> {
 
   override webSocketError(ws: WebSocket, error: Error): void {
     log("channel_link_error", { channel: this.#folded, error: String(error) });
-    this.webSocketClose(ws, 1011);
+    this.webSocketClose(ws, CloseCode.InternalError);
   }
 
   override async alarm(info?: AlarmInvocationInfo): Promise<void> {
@@ -108,12 +110,12 @@ export class Channel extends DurableObject<Env> {
   }
 
   view(): ChannelView {
-    const raw = this.#store.setting("topic");
+    const raw = this.#store.setting(Setting.Topic);
     const topic: Topic | null = raw === null ? null : JSON.parse(raw);
 
-    const modes = this.#store.setting("modes") ?? "";
+    const modes = this.#store.setting(Setting.Modes) ?? "";
 
-    return { name: this.#store.setting("name") ?? this.#folded, seq: this.#store.seq(), topic, members: this.#store.members(), modes };
+    return { name: this.#store.setting(Setting.Name) ?? this.#folded, seq: this.#store.seq(), topic, members: this.#store.members(), modes };
   }
 
   // Debug: restart this object, dropping every relay link, to exercise reattach.
@@ -123,7 +125,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   debug(): ChannelDebug {
-    const settings = ["name", "modes", "key", "topic", "created"].map((key) => [key, this.#store.setting(key)] as const);
+    const settings = [Setting.Name, Setting.Modes, Setting.Key, Setting.Topic, Setting.Created].map((key) => [key, this.#store.setting(key)] as const);
     const links = this.ctx.getWebSockets().flatMap((ws) => this.ctx.getTags(ws).slice(0, 1));
 
     return { view: this.view(), settings, links };
@@ -148,8 +150,8 @@ export class Channel extends DurableObject<Env> {
 
     for (const sid of plan.expire) {
       const subject = this.#store.member(sid);
-      const modes = this.#store.setting("modes") ?? "";
-      const { items } = applyOp(this.#context(), { sid, relay: "", op: { kind: "quit", id: `quit:${sid}`, reason: "Connection lost" } });
+      const modes = this.#store.setting(Setting.Modes) ?? "";
+      const { items } = applyOp(this.#context(), { sid, relay: "", op: { kind: OpKind.Quit, id: `quit:${sid}`, reason: "Connection lost" } });
 
       this.#fanout.publish(items, subject, modes);
     }
@@ -164,16 +166,16 @@ export class Channel extends DurableObject<Env> {
 
   // What LIST shows of this channel; a change republishes it to Directory.
   #listed(): string {
-    return JSON.stringify([this.#store.count(), this.#store.setting("topic"), this.#store.setting("modes")]);
+    return JSON.stringify([this.#store.count(), this.#store.setting(Setting.Topic), this.#store.setting(Setting.Modes)]);
   }
 
   // One update at a time, each sending the state as it is then: concurrent RPCs can land out of order, and a JOIN's
   // update arriving after the QUIT's remove left emptied channels in LIST. Reads counts, not the member list: a
   // big channel publishes on every join.
   async #publish(): Promise<void> {
-    const name = this.#store.setting("name") ?? this.#folded;
+    const name = this.#store.setting(Setting.Name) ?? this.#folded;
     const users = this.#store.count();
-    const raw = this.#store.setting("topic");
+    const raw = this.#store.setting(Setting.Topic);
     const topic: Topic | null = raw === null ? null : JSON.parse(raw);
     const directory = this.env.DIRECTORY.getByName("directory");
 
@@ -182,7 +184,7 @@ export class Channel extends DurableObject<Env> {
     try {
       await redial(async () => {
         if (users === 0) await directory.remove(name);
-        else await directory.update({ name, users, topic: topic?.text ?? "", secret: /[sp]/.test(this.#store.setting("modes") ?? "") });
+        else await directory.update({ name, users, topic: topic?.text ?? "", secret: /[sp]/.test(this.#store.setting(Setting.Modes) ?? "") });
       });
     } catch (error) {
       log("directory_failed", { channel: this.#folded, error: String(error) });

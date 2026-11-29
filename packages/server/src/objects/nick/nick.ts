@@ -1,9 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 
-import { Latest } from "../../shared/latest.ts";
 import { log } from "../../shared/log.ts";
-import { redial } from "../../shared/version.ts";
-import { within } from "../../shared/within.ts";
+import { Latest } from "../../shared/net/latest.ts";
+import { redial } from "../../shared/net/version.ts";
+import { within } from "../../shared/net/within.ts";
 import type { NickOwner } from "../../wire/frames.ts";
 import type { WhowasEntry } from "../../wire/queries.ts";
 import { userShard } from "../directory/shards.ts";

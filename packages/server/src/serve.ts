@@ -1,9 +1,9 @@
 import { connector, relayFor } from "./network.ts";
-import type { ServerInfo } from "./session/context.ts";
-import { Session } from "./session/session.ts";
-import { cloak } from "./shared/cloak.ts";
+import type { ServerInfo } from "./session/core/context.ts";
+import { Session } from "./session/core/session.ts";
+import { cloak } from "./shared/irc/cloak.ts";
 import { log } from "./shared/log.ts";
-import type { Region } from "./shared/regions.ts";
+import type { Region } from "./shared/topology/regions.ts";
 import type { Transport } from "./transport/types.ts";
 
 export const VERSION = "nosplit-0.1";

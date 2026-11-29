@@ -1,4 +1,6 @@
-export type TransportKind = "tcp" | "ws";
+export const TransportKind = { Tcp: "tcp", Ws: "ws" } as const;
+
+export type TransportKind = (typeof TransportKind)[keyof typeof TransportKind];
 
 export interface Peer {
   readonly ip: string;

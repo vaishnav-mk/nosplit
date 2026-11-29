@@ -1,6 +1,6 @@
 import { log } from "../../shared/log.ts";
-import { redial } from "../../shared/version.ts";
-import type { User } from "../../wire/events.ts";
+import { redial } from "../../shared/net/version.ts";
+import { EventKind, type User } from "../../wire/events.ts";
 import type { MonitorEvent } from "../../wire/ircv3.ts";
 import type { Relay } from "../relay/relay.ts";
 
@@ -40,7 +40,7 @@ export class Watchers {
       byRelay.set(relay, [...(byRelay.get(relay) ?? []), key.slice(PREFIX.length)]);
     }
 
-    const event: MonitorEvent = { kind: "monitor", id: crypto.randomUUID(), at: Date.now(), sid, from: user, online };
+    const event: MonitorEvent = { kind: EventKind.Monitor, id: crypto.randomUUID(), at: Date.now(), sid, from: user, online };
 
     await Promise.all(
       byRelay.entries().map(async ([relay, sids]) => {

@@ -1,6 +1,6 @@
 import type { Message } from "@nosplit/protocol";
 
-import type { Context } from "../session/context.ts";
+import type { Context } from "../session/core/context.ts";
 
 export interface Command {
   readonly name: string;

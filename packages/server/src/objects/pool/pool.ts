@@ -3,8 +3,8 @@ import { DurabilityScheduler } from "durability";
 import { DurabilityTopology, type TopologySnapshot } from "durability/experimental";
 
 import { log } from "../../shared/log.ts";
-import { REGIONS, type Region } from "../../shared/regions.ts";
-import { relayGroup, topologyKey } from "../../shared/topology.ts";
+import { REGIONS, type Region } from "../../shared/topology/regions.ts";
+import { relayGroup, topologyKey } from "../../shared/topology/topology.ts";
 import { planRelays } from "./scale.ts";
 
 // A relay's report older than this no longer counts towards users.

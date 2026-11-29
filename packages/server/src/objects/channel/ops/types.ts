@@ -1,6 +1,6 @@
 import type { NetworkEvent } from "../../../wire/events.ts";
 import type { ChannelOp, OpAccepted, OpKind, OpRejected, OpReply, OpRequest } from "../../../wire/ops.ts";
-import type { ChannelStore } from "../store.ts";
+import { Setting, type ChannelStore } from "../store/store.ts";
 
 export interface OpContext {
   readonly store: ChannelStore;
@@ -34,5 +34,5 @@ export function rejected(numeric: string, ...params: readonly string[]): OpResul
 }
 
 export function displayName(ctx: OpContext): string {
-  return ctx.store.setting("name") ?? ctx.folded;
+  return ctx.store.setting(Setting.Name) ?? ctx.folded;
 }

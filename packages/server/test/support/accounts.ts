@@ -3,7 +3,7 @@ import { fold } from "@nosplit/protocol";
 import { checkOper } from "../../src/objects/account/opers.ts";
 import { hashPassword } from "../../src/objects/account/password.ts";
 import { login, registerAccount, type AccountStorage } from "../../src/objects/account/records.ts";
-import type { LinkEvents } from "../../src/session/link.ts";
+import type { LinkEvents } from "../../src/session/uplink/link.ts";
 import type { NickOwner, ReplyOf, RequestKind, RequestOf } from "../../src/wire/frames.ts";
 import type { ChannelOp, OpReply } from "../../src/wire/ops.ts";
 

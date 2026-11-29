@@ -22,6 +22,7 @@ export function pickSubprotocol(header: string | null): string | null {
 
 export class WsTransport implements Transport {
   readonly kind = "ws";
+  readonly secure: boolean;
   readonly closed: Promise<void>;
   closeReason: string | null = null;
   readonly #ws: WebSocket;
@@ -34,12 +35,16 @@ export class WsTransport implements Transport {
     ws: WebSocket,
     readonly peer: Peer,
     subprotocol: string | null,
+    secure: boolean,
   ) {
     this.#ws = ws;
+    this.secure = secure;
     this.#binary = subprotocol === BINARY;
     this.closed = new Promise((resolve) => {
       this.#resolveClosed = resolve;
     });
+    // Binary frames arrive as Blob by default, which the handler below can't read; the throw killed the socket.
+    ws.binaryType = "arraybuffer";
     ws.accept();
     ws.addEventListener("message", (event) => {
       const text = event.data instanceof ArrayBuffer ? decoder.decode(event.data) : event.data;

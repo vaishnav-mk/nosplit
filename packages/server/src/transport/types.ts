@@ -8,6 +8,8 @@ export interface Peer {
 export interface Transport {
   readonly kind: TransportKind;
   readonly peer: Peer;
+  // TLS on the TCP port, or wss (WHOIS 671).
+  readonly secure: boolean;
   lines(): AsyncIterable<string>;
   send(line: string): void;
   close(reason?: string): void;

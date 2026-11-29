@@ -1,4 +1,5 @@
 import { encodeLine, Framer, SENDQ_BYTES } from "./lines.ts";
+import type { ByteSocket } from "./tls.ts";
 import type { Peer, Transport } from "./types.ts";
 
 const FLUSH_TIMEOUT_MS = 2000;
@@ -12,19 +13,21 @@ export function parsePeer(address: string | undefined): Peer {
 
 export class TcpTransport implements Transport {
   readonly kind = "tcp";
+  readonly secure: boolean;
   readonly closed: Promise<void>;
   closeReason: string | null = null;
-  readonly #socket: Socket;
+  readonly #socket: ByteSocket;
   readonly #writer: WritableStreamDefaultWriter<Uint8Array>;
   #queued = 0;
   #closing = false;
   #resolveClosed: () => void = () => undefined;
 
   constructor(
-    socket: Socket,
+    socket: ByteSocket,
     readonly peer: Peer,
   ) {
     this.#socket = socket;
+    this.secure = socket.secure;
     this.#writer = socket.writable.getWriter();
     this.closed = new Promise((resolve) => {
       this.#resolveClosed = resolve;

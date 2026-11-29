@@ -5,6 +5,8 @@ import type { Peer, Transport } from "./types.ts";
 export class MemoryTransport implements Transport {
   readonly kind = "ws";
   readonly peer: Peer = { ip: "192.0.2.1", port: 4242 };
+  // Tests set this to stand in for a TLS or wss client.
+  secure = false;
   readonly closed: Promise<void>;
   closeReason: string | null = null;
   readonly #inbox = new Inbox<string>();

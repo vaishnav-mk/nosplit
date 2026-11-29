@@ -21,7 +21,9 @@ describe("status window before connecting", () => {
 
   it("answers text and unknown commands like irssi", () => {
     expect(offlineCommand("hello", URL)).toEqual({ kind: Offline.Say, text: "Not connected to server", error: true });
-    expect(offlineCommand("/join #x", URL)).toEqual({ kind: Offline.Say, text: "Unknown command: join", error: true });
+    expect(offlineCommand("/join #x", URL)).toEqual({ kind: Offline.Say, text: "Not connected to server", error: true });
+    expect(offlineCommand("/frobnicate", URL)).toEqual({ kind: Offline.Say, text: "Unknown command: frobnicate", error: true });
+    expect(offlineCommand("/help", URL)).toMatchObject({ kind: Offline.Say, text: expect.stringContaining("/connect /server /join /part") });
     expect(offlineCommand("/skin", URL)).toEqual({ kind: Offline.Skin });
   });
 });

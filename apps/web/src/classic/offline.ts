@@ -1,5 +1,6 @@
 import { isValidNick } from "@nosplit/protocol";
 import { match } from "ts-pattern";
+import { HELP } from "../irc/input/commands.ts";
 
 export const Offline = { Say: "say", Nick: "nick", Connect: "connect", Skin: "skin" } as const;
 
@@ -10,6 +11,9 @@ export type OfflineResult =
   | { readonly kind: typeof Offline.Nick; readonly nick: string }
   | { readonly kind: typeof Offline.Connect; readonly url: string }
   | { readonly kind: typeof Offline.Skin };
+
+// Everything /help lists needs a connection; irssi answers those with "Not connected to server".
+const ONLINE = new Set(HELP.split(" ").slice(1).map((name) => name.slice(1)));
 
 const say = (text: string, error = false): OfflineResult => ({ kind: Offline.Say, text, error });
 
@@ -35,6 +39,6 @@ export function offlineCommand(line: string, defaultUrl: string): OfflineResult 
       return isValidNick(nick, 30) ? ({ kind: Offline.Nick, nick } as const) : say(`${nick} Erroneous Nickname`, true);
     })
     .with("skin", () => ({ kind: Offline.Skin }) as const)
-    .with("help", () => say("/connect [ws://|wss://server]  /nick <nick>  /skin"))
-    .otherwise(() => say(`Unknown command: ${command}`, true));
+    .with("help", () => say(HELP.replace("Commands:", "Commands: /connect /server")))
+    .otherwise((name) => say(ONLINE.has(name) ? "Not connected to server" : `Unknown command: ${command}`, true));
 }

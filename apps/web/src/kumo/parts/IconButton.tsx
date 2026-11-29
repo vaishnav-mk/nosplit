@@ -1,11 +1,12 @@
 import { Button, cn, Tooltip } from "@cloudflare/kumo";
 import type { Icon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 
 const SQUARE = { sm: "size-6.5", base: "size-9", lg: "size-10" };
 
 interface IconButtonProps {
   readonly label: string;
-  readonly icon: Icon;
+  readonly icon: Icon | ReactNode;
   readonly onClick?: () => void;
   readonly size: keyof typeof SQUARE;
   readonly variant: "primary" | "ghost";
